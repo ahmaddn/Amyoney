@@ -1,45 +1,52 @@
 import { useState } from 'react';
 import {
-  Image,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { BudgetCard } from '@/components/money/budget-card';
 import { ConfirmationModal } from '@/components/money/confirmation-modal';
 import { EmptyState } from '@/components/money/empty-state';
+import { KippoBudgetMiniCard } from '@/components/money/kippo-budget-card';
 import { ManageWalletsModal } from '@/components/money/manage-wallets-modal';
 import { TransactionItem } from '@/components/money/transaction-item';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { useAppTheme } from '@/context/theme-context';
 import { useMoneyData } from '@/hooks/use-money-data';
 import { formatRupiah } from '@/utils/format';
 
 interface OverviewTabProps {
-  onOpenAddModal: () => void;
+  onOpenAddModal: (type?: 'expense' | 'income' | 'transfer', autoScan?: boolean) => void;
   onOpenAuth: () => void;
   onOpenSettings: () => void;
   onOpenBudget: () => void;
   onOpenStats: () => void;
+  onOpenSavings?: () => void;
+  onOpenTransactions?: () => void;
   onRequireAuth: (featureName: string) => void;
 }
 
-const PRESET_ICONS = {
-  forest: require('@/assets/images/icon-forest.png'),
-  sapphire: require('@/assets/images/icon-sapphire.png'),
-  obsidian: require('@/assets/images/icon-obsidian.png'),
-  terracotta: require('@/assets/images/icon-terracotta.png'),
-};
-
-export function OverviewTab({ onOpenAddModal, onOpenAuth, onOpenSettings, onOpenBudget, onOpenStats, onRequireAuth }: OverviewTabProps) {
-  const { colors, resolvedTheme, colorPreset, currency } = useAppTheme();
-  const { user, isGuest } = useAuth();
+export function OverviewTab({
+  onOpenAddModal,
+  onOpenAuth,
+  onOpenSettings,
+  onOpenBudget,
+  onOpenStats,
+  onOpenSavings,
+  onOpenTransactions,
+  onRequireAuth,
+}: OverviewTabProps) {
+  const { colors, resolvedTheme, currency } = useAppTheme();
+  const { user } = useAuth();
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === 'web' && width >= 768;
 
   const {
     loading,
@@ -64,267 +71,297 @@ export function OverviewTab({ onOpenAddModal, onOpenAuth, onOpenSettings, onOpen
   const walletMap = new Map(wallets.map((w) => [w.id, w]));
   const recentTransactions = transactions.slice(0, 5);
 
+  // Perhitungan sisa hari bulan ini
+  const today = new Date();
+  const lastDayOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  const daysLeft = Math.max(1, lastDayOfMonth - today.getDate());
+
+  // Saldo aman bulanan (Safe to spend)
+  const remainingBudget = Math.max(0, overview.totalAllocatedBudget - overview.totalBudgetSpent);
+  const dailySafeToSpend = Math.round(remainingBudget / daysLeft);
+
+  // Di bawah 560px keempat tombol aksi cepat dibagi rata dua kolom; di layar lebih lebar lebarnya mengikuti isi.
+  const shortcutPillBase = [styles.quickShortcutPill, width < 560 ? styles.quickShortcutPillCompact : null];
+
   return (
     <ScrollView
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[styles.scrollContent, { backgroundColor: colors.background }]}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.brandPrimary} />}
       showsVerticalScrollIndicator={false}
     >
-      {/* 1. Header Ringkas dengan Logo Ikon & Status Akun */}
-      <Animated.View entering={FadeInDown.duration(300).springify()} style={styles.topBar}>
-        <View style={styles.brandRow}>
-          <Image
-            source={PRESET_ICONS[colorPreset] || PRESET_ICONS.forest}
-            style={styles.brandLogoIcon}
-            resizeMode="cover"
-          />
-          <View>
-            <ThemedText style={[styles.brandWordmark, { color: colors.text }]}>
-              Amyoney<ThemedText style={{ color: colors.brandAccent }}>.</ThemedText>
-            </ThemedText>
-            <ThemedText style={[styles.brandSubtitle, { color: colors.textSecondary }]}>
-              {user ? user.email : 'Mode Tamu (Lokal)'}
-            </ThemedText>
-          </View>
-        </View>
-
-        <View style={styles.topRightActions}>
-          {/* Tombol Statistik Akses Cepat */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Buka Statistik & Laporan"
-            style={[styles.settingsTopBtn, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}
-            onPress={onOpenStats}
-          >
-            <Ionicons name="pie-chart-outline" size={18} color={colors.text} />
-          </Pressable>
-
-          {/* Tombol Pengaturan Akses Cepat */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Buka Pengaturan"
-            style={[styles.settingsTopBtn, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}
-            onPress={onOpenSettings}
-          >
-            <Ionicons name="settings-outline" size={18} color={colors.text} />
-          </Pressable>
-        </View>
-      </Animated.View>
-
-      {/* 2. Hero Balance Card (Dynamic per preset & dark/light) */}
-      <Animated.View
-        entering={FadeInDown.delay(100).duration(350).springify()}
-        style={[
-          styles.heroCard,
-          {
-            backgroundColor: colors.heroBg,
-            shadowColor: colors.heroBg,
-          },
-        ]}
+      {/* 1. Header Langit Pastel Ethereal ala Kippo (LinearGradient memudar mulus) */}
+      <LinearGradient
+        colors={colors.headerGradient}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.heroSkyGradient}
       >
-        <ThemedText style={[styles.heroLabel, { color: 'rgba(255, 255, 255, 0.75)' }]}>
-          TOTAL KEKAYAAN BERSIH
-        </ThemedText>
-        <View style={styles.heroAmountRow}>
-          <ThemedText style={[styles.heroAmount, { color: colors.heroText }]}>
-            {formatRupiah(overview.totalBalance, currency)}
-          </ThemedText>
-        </View>
-
-        {/* Arus Kas Bulanan */}
-        <View style={styles.heroCashflowRow}>
-          <View style={styles.cashflowCol}>
-            <ThemedText style={[styles.heroSubLabel, { color: 'rgba(255, 255, 255, 0.75)' }]}>Pemasukan Bulan Ini</ThemedText>
-            <ThemedText style={[styles.incomeAmount, { color: colors.heroAccent }]}>
-              +{formatRupiah(overview.monthlyIncome, currency)}
-            </ThemedText>
-          </View>
-
-          <View style={styles.cashflowDivider} />
-
-          <View style={styles.cashflowCol}>
-            <ThemedText style={[styles.heroSubLabel, { color: 'rgba(255, 255, 255, 0.75)' }]}>Pengeluaran Bulan Ini</ThemedText>
-            <ThemedText style={[styles.expenseAmount, { color: '#FFA48D' }]}>
-              -{formatRupiah(overview.monthlyExpense, currency)}
-            </ThemedText>
-          </View>
-        </View>
-
-        {/* Rekapan Harian & Saran Evaluasi Keuangan */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Buka detail pagu anggaran dan evaluasi harian"
-          style={styles.heroPacingBanner}
-          onPress={onOpenBudget}
-        >
-          <View style={styles.heroPacingLeft}>
-            <View style={styles.heroPacingBadge}>
-              <Ionicons
-                name={
-                  overview.totalAllocatedBudget > 0 &&
-                  overview.totalBudgetSpent > (overview.totalAllocatedBudget * new Date().getDate()) / new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate() + 0.1
-                    ? 'alert-circle'
-                    : 'checkmark-circle'
-                }
-                size={14}
-                color={colors.heroAccent}
-              />
-              <ThemedText style={[styles.heroPacingTitle, { color: colors.heroText }]}>
-                {overview.totalAllocatedBudget > 0
-                  ? `Batas Aman: ${formatRupiah(
-                      Math.max(
-                        0,
-                        Math.round(
-                          (overview.totalAllocatedBudget - overview.totalBudgetSpent) /
-                            Math.max(
-                              1,
-                              new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate() -
-                                new Date().getDate()
-                            )
-                        )
-                      ),
-                      currency
-                    )}/hari`
-                  : 'Atur Pagu Anggaran'}
+        <View style={styles.responsiveContainer}>
+          <Animated.View entering={FadeInDown.duration(280)} style={styles.topHeader}>
+            <View style={styles.logoRow}>
+              <ThemedText style={[styles.brandLogoText, { color: colors.text }]}>
+                amyoney<ThemedText style={{ color: colors.brandAccent }}>.</ThemedText>
               </ThemedText>
             </View>
-            <ThemedText style={[styles.heroPacingSub, { color: 'rgba(255, 255, 255, 0.8)' }]}>
-              {overview.totalAllocatedBudget > 0
-                ? 'Ketuk untuk melihat laporan evaluasi boros/hemat & rincian per kategori'
-                : 'Tentukan pagu bulanan untuk mendapatkan saran ritme belanja harian'}
-            </ThemedText>
-          </View>
-          <Ionicons name="chevron-forward" size={16} color="rgba(255, 255, 255, 0.75)" />
-        </Pressable>
 
-        {/* 3. Aksi Cepat + Catat Transaksi Terintegrasi (Dynamic Accent Button) */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Catat Transaksi Baru"
-          style={[styles.heroActionBtn, { backgroundColor: colors.brandAccent }]}
-          onPress={onOpenAddModal}
-        >
-          <ThemedText style={[styles.heroActionText, { color: resolvedTheme === 'dark' ? '#111614' : colors.brandPrimary }]}>
-            + Catat Transaksi
-          </ThemedText>
-        </Pressable>
-      </Animated.View>
-
-      {/* 4. Ringkasan Dompet & Akun (Horizontal Glance) */}
-      <Animated.View entering={FadeInDown.delay(150).duration(350).springify()}>
-        <View style={styles.sectionHeader}>
-          <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
-            Akun & Dompet
-          </ThemedText>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Kelola & Atur Saldo Dompet"
-              onPress={() => setIsManageWalletsModalOpen(true)}
-              style={[styles.resetWalletsBtn, { borderColor: colors.brandPrimary, backgroundColor: colors.backgroundSelected }]}
-            >
-              <Ionicons name="settings-outline" size={13} color={colors.brandPrimary} />
-              <ThemedText style={[styles.resetWalletsText, { color: colors.brandPrimary }]}>
-                Atur Saldo
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Atur Ulang Saldo Dompet"
-              onPress={() => setIsResetWalletsModalOpen(true)}
-              style={[styles.resetWalletsBtn, { borderColor: colors.border, backgroundColor: colors.backgroundSelected }]}
-            >
-              <Ionicons name="refresh-outline" size={13} color={colors.textSecondary} />
-              <ThemedText style={[styles.resetWalletsText, { color: colors.textSecondary }]}>
-                Nol-kan
-              </ThemedText>
-            </Pressable>
-          </View>
-        </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.walletScroll}>
-          {wallets
-            .filter((w) => w.isActive !== false)
-            .map((w) => (
+            <View style={styles.headerRightActions}>
               <Pressable
-                key={w.id}
-                onPress={() => setIsManageWalletsModalOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Statistik"
                 style={[
-                  styles.walletCard,
-                  { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                  styles.headerIconBtn,
+                  {
+                    backgroundColor: colors.backgroundElement,
+                    borderColor: resolvedTheme === 'dark' ? colors.border : 'rgba(255, 255, 255, 0.6)',
+                  },
                 ]}
+                onPress={onOpenStats}
               >
-                <ThemedText style={[styles.walletName, { color: colors.textSecondary }]} numberOfLines={1}>
-                  {w.name}
-                </ThemedText>
-                <ThemedText style={[styles.walletBalance, { color: colors.text }]}>
-                  {formatRupiah(w.balance, currency)}
-                </ThemedText>
+                <Ionicons name="pie-chart-outline" size={17} color={colors.text} />
               </Pressable>
-            ))}
-        </ScrollView>
-      </Animated.View>
 
-      {/* 5. Alokasi Budget Bulan Ini */}
-      <Animated.View entering={FadeInDown.delay(200).duration(350).springify()}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Buka detail pagu anggaran"
-          style={styles.sectionHeader}
-          onPress={onOpenBudget}
-        >
-          <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
-            Pagu Anggaran
-          </ThemedText>
-          <ThemedText style={[styles.sectionSubtitle, { color: colors.brandPrimary, fontWeight: '600' }]}>
-            Kelola Pagu →
-          </ThemedText>
-        </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Pengaturan"
+                style={[
+                  styles.headerAvatarBtn,
+                  {
+                    backgroundColor: colors.backgroundSelected,
+                    borderColor: resolvedTheme === 'dark' ? colors.border : 'rgba(255, 255, 255, 0.6)',
+                  },
+                ]}
+                onPress={onOpenSettings}
+              >
+                <Ionicons name="person-circle-outline" size={24} color={colors.brandPrimary} />
+              </Pressable>
+            </View>
+          </Animated.View>
 
-        {budgetProgress.length === 0 ? (
-          <EmptyState
-            title="Belum Ada Pagu Anggaran"
-            description="Atur batas pagu bulanan di tab Anggaran untuk memantau pengeluaran Anda."
-          />
-        ) : (
-          budgetProgress.slice(0, 3).map((bp) => (
-            <BudgetCard key={bp.category.id} progress={bp} />
-          ))
-        )}
-      </Animated.View>
+          {/* Hero Row: Responsive Side-by-Side on Desktop, Stack on Mobile */}
+          <View style={[styles.heroRow, isDesktop && styles.heroRowDesktop]}>
+            {/* 2. "Batas Aman Belanja" Nominal Bersih Menonjol (Sesuai persis dengan Kippo) */}
+            <Animated.View
+              entering={FadeInDown.delay(60).duration(300)}
+              style={[styles.safeToSpendSection, isDesktop && { flex: 1, marginBottom: 0 }]}
+            >
+              <View style={styles.safeToSpendLabelRow}>
+                <ThemedText style={[styles.safeToSpendLabel, { color: colors.textSecondary }]}>
+                  Batas Aman Belanja
+                </ThemedText>
+                <Ionicons name="information-circle-outline" size={14} color={colors.textSecondary} />
+              </View>
 
-      {/* 6. Transaksi Terkini */}
-      <Animated.View entering={FadeInDown.delay(250).duration(350).springify()}>
-        <View style={styles.sectionHeader}>
-          <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
-            Transaksi Terkini
-          </ThemedText>
-          <ThemedText style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
-            Mutasi Terakhir
-          </ThemedText>
-        </View>
+              <ThemedText
+                style={[styles.safeToSpendAmount, { color: colors.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {formatRupiah(overview.totalAllocatedBudget > 0 ? remainingBudget : overview.totalBalance, currency)}
+              </ThemedText>
 
-        {recentTransactions.length === 0 ? (
-          <EmptyState
-            title="Belum Ada Transaksi"
-            description="Mulai catat pengeluaran atau pemasukan pertama Anda hari ini."
-          />
-        ) : (
-          <View style={[styles.flatListCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-            {recentTransactions.map((tx) => (
-              <TransactionItem
-                key={tx.id}
-                transaction={tx}
-                category={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
-                wallet={walletMap.get(tx.walletId)}
-                toWallet={tx.toWalletId ? walletMap.get(tx.toWalletId) : undefined}
-                onPressDelete={(id) => setTransactionToDelete(id)}
-              />
-            ))}
+              <ThemedText style={[styles.safeToSpendSubtitle, { color: colors.textSecondary }]}>
+                {overview.totalAllocatedBudget > 0
+                  ? `${daysLeft} hari tersisa bulan ini, aman belanja ${formatRupiah(dailySafeToSpend, currency)}/hari`
+                  : 'Atur pagu bulanan untuk memantau batas belanja harian yang aman'}
+              </ThemedText>
+            </Animated.View>
+
+            {/* 3. Floating "Saldo Keseluruhan" Card Bersih Melayang dengan Ilustrasi Koin & Kartu */}
+            <Animated.View
+              entering={FadeInDown.delay(120).duration(320)}
+              style={[isDesktop && { width: 380, maxWidth: '45%' }]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Kelola Dompet dan Saldo"
+                style={[
+                  styles.currentBalanceCard,
+                  {
+                    backgroundColor: colors.backgroundElement,
+                    borderColor: colors.border,
+                    shadowColor: '#000000',
+                  },
+                ]}
+                onPress={() => setIsManageWalletsModalOpen(true)}
+              >
+                <View style={styles.balanceCardLeft}>
+                  <ThemedText style={[styles.currentBalanceLabel, { color: colors.textSecondary }]}>
+                    Saldo Keseluruhan
+                  </ThemedText>
+                  <ThemedText style={[styles.currentBalanceValue, { color: colors.text }]}>
+                    {formatRupiah(overview.totalBalance, currency)}
+                  </ThemedText>
+                </View>
+
+                <View style={styles.balanceCardRight}>
+                  {/* Ilustrasi Kluster Koin Emas & Kartu Hitam ala Kippo */}
+                  <View style={styles.cardGraphicCluster}>
+                    <View style={styles.coinGoldBack} />
+                    <View style={styles.coinGoldFront} />
+                    <View style={styles.miniBlackCard}>
+                      <View style={styles.miniCardChip} />
+                      <View style={styles.miniCardLine} />
+                    </View>
+                  </View>
+
+                  <View style={[styles.arrowCircleBtn, { backgroundColor: colors.backgroundSelected }]}>
+                    <Ionicons name="arrow-forward" size={16} color={colors.text} />
+                  </View>
+                </View>
+              </Pressable>
+            </Animated.View>
           </View>
-        )}
-      </Animated.View>
+
+          {/* Quick Action Shortcuts Per Halaman Beranda (Tidak Menumpuk, Ramping & Responsif) */}
+          <Animated.View entering={FadeInDown.delay(150).duration(320)} style={styles.quickShortcutsRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Catat Pengeluaran Cepat"
+              style={[...shortcutPillBase, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}
+              onPress={() => onOpenAddModal('expense')}
+            >
+              <View style={[styles.quickShortcutIcon, { backgroundColor: colors.expenseBg }]}>
+                <Ionicons name="arrow-up" size={14} color={colors.expense} />
+              </View>
+              <ThemedText numberOfLines={1} style={[styles.quickShortcutText, { color: colors.text }]}>Pengeluaran</ThemedText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Catat Pemasukan Cepat"
+              style={[...shortcutPillBase, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}
+              onPress={() => onOpenAddModal('income')}
+            >
+              <View style={[styles.quickShortcutIcon, { backgroundColor: colors.incomeBg }]}>
+                <Ionicons name="arrow-down" size={14} color={colors.income} />
+              </View>
+              <ThemedText numberOfLines={1} style={[styles.quickShortcutText, { color: colors.text }]}>Pemasukan</ThemedText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Transfer Antar Dompet"
+              style={[...shortcutPillBase, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}
+              onPress={() => onOpenAddModal('transfer')}
+            >
+              <View style={[styles.quickShortcutIcon, { backgroundColor: colors.backgroundSelected }]}>
+                <Ionicons name="swap-horizontal" size={14} color={colors.brandPrimary} />
+              </View>
+              <ThemedText numberOfLines={1} style={[styles.quickShortcutText, { color: colors.text }]}>Transfer</ThemedText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Pindai Struk Foto"
+              style={[...shortcutPillBase, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}
+              onPress={() => onOpenAddModal('expense', true)}
+            >
+              <View style={[styles.quickShortcutIcon, { backgroundColor: colors.backgroundSelected }]}>
+                <Ionicons name="camera-outline" size={14} color={colors.brandAccent} />
+              </View>
+              <ThemedText numberOfLines={1} style={[styles.quickShortcutText, { color: colors.text }]}>Pindai Struk</ThemedText>
+            </Pressable>
+          </Animated.View>
+        </View>
+      </LinearGradient>
+
+      {/* Konten Bagian Bawah: Kategori Anggaran & Aktivitas Terkini Terbuka */}
+      <View style={[styles.bodyContentArea, styles.responsiveContainer]}>
+        {/* 4. Kategori Anggaran Horizontal Slider / Desktop Grid */}
+        <Animated.View entering={FadeInDown.delay(180).duration(340)} style={styles.sectionContainer}>
+          <View style={styles.sectionHeaderRow}>
+            <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
+              Kategori Anggaran
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Kelola Pagu Anggaran"
+              onPress={onOpenBudget}
+            >
+              <ThemedText style={[styles.seeAllText, { color: colors.brandPrimary }]}>
+                Atur Pagu →
+              </ThemedText>
+            </Pressable>
+          </View>
+
+          {budgetProgress.length === 0 ? (
+            <Pressable
+              style={[styles.emptyBudgetCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}
+              onPress={onOpenBudget}
+            >
+              <Ionicons name="add-circle-outline" size={24} color={colors.brandPrimary} />
+              <ThemedText style={[styles.emptyBudgetText, { color: colors.textSecondary }]}>
+                Tentukan pagu bulanan pertama Anda
+              </ThemedText>
+            </Pressable>
+          ) : isDesktop ? (
+            <View style={styles.budgetDesktopGrid}>
+              {budgetProgress.map((bp) => (
+                <KippoBudgetMiniCard
+                  key={bp.category.id}
+                  progress={bp}
+                  onPress={onOpenBudget}
+                  style={styles.budgetDesktopCard}
+                />
+              ))}
+            </View>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.budgetCarousel}>
+              {budgetProgress.map((bp) => (
+                <KippoBudgetMiniCard key={bp.category.id} progress={bp} onPress={onOpenBudget} />
+              ))}
+            </ScrollView>
+          )}
+        </Animated.View>
+
+        {/* 5. Aktivitas Terkini List Bersih & Terbuka (Tanpa kotak gelap kaku) */}
+        <Animated.View entering={FadeInDown.delay(240).duration(360)} style={styles.sectionContainer}>
+          <View style={styles.sectionHeaderRow}>
+            <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
+              Aktivitas Terkini
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Lihat Seluruh Riwayat Transaksi"
+              onPress={onOpenTransactions}
+            >
+              <ThemedText style={[styles.seeAllText, { color: colors.brandPrimary }]}>
+                Lihat Semua ({transactions.length}) →
+              </ThemedText>
+            </Pressable>
+          </View>
+
+          {recentTransactions.length === 0 ? (
+            <EmptyState
+              title="Belum Ada Transaksi"
+              description="Mulai catat transaksi pertama Anda dengan menekan tombol (+) di bawah."
+            />
+          ) : (
+            <View
+              style={[
+                styles.openListContainer,
+                isDesktop && styles.recentActivityDesktopCard,
+                {
+                  backgroundColor: isDesktop ? colors.backgroundElement : 'transparent',
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              {recentTransactions.map((tx) => (
+                <TransactionItem
+                  key={tx.id}
+                  transaction={tx}
+                  category={tx.categoryId ? categoryMap.get(tx.categoryId) : undefined}
+                  wallet={walletMap.get(tx.walletId)}
+                  toWallet={tx.toWalletId ? walletMap.get(tx.toWalletId) : undefined}
+                  onPressDelete={(id) => setTransactionToDelete(id)}
+                />
+              ))}
+            </View>
+          )}
+        </Animated.View>
+      </View>
 
       {/* Modal Konfirmasi Hapus Transaksi */}
       <ConfirmationModal
@@ -341,20 +378,7 @@ export function OverviewTab({ onOpenAddModal, onOpenAuth, onOpenSettings, onOpen
         onCancel={() => setTransactionToDelete(null)}
       />
 
-      {/* Modal Konfirmasi Nol-kan Saldo Dompet */}
-      <ConfirmationModal
-        visible={isResetWalletsModalOpen}
-        title="Nol-kan Seluruh Saldo Dompet?"
-        message="Semua saldo dompet akan diatur ulang menjadi Rp 0. Anda bisa memasukkan saldo awal yang baru atau mencatat transaksi dari awal."
-        confirmLabel="Nol-kan Saldo"
-        onConfirm={async () => {
-          await resetAllWalletBalances();
-          setIsResetWalletsModalOpen(false);
-        }}
-        onCancel={() => setIsResetWalletsModalOpen(false)}
-      />
-
-      {/* Modal Kelola Saldo & Tampilan Dompet */}
+      {/* Modal Kelola Saldo Dompet */}
       <ManageWalletsModal
         visible={isManageWalletsModalOpen}
         wallets={wallets}
@@ -371,249 +395,291 @@ export function OverviewTab({ onOpenAddModal, onOpenAuth, onOpenSettings, onOpen
 
 const styles = StyleSheet.create({
   scrollContent: {
-    padding: Spacing.four,
-    paddingBottom: 40,
+    paddingBottom: 110, // Ruang lega untuk dock tab bar di bawah
   },
-  topBar: {
+  responsiveContainer: {
+    width: '100%',
+    maxWidth: 1140,
+    alignSelf: 'center',
+  },
+  heroRow: {
+    gap: 16,
+  },
+  heroRowDesktop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
+    gap: 24,
   },
-  brandRow: {
+  heroSkyGradient: {
+    paddingHorizontal: 22,
+    paddingTop: 18,
+    paddingBottom: 28,
+  },
+  topHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  logoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
   },
-  brandLogoIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-  },
-  brandWordmark: {
-    fontSize: 22,
+  brandLogoText: {
+    fontSize: 24,
     fontWeight: '800',
     letterSpacing: -0.6,
   },
-  brandSubtitle: {
-    fontSize: 12,
-    marginTop: 1,
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  headerIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerAvatarBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  safeToSpendSection: {
+    marginBottom: 24,
+  },
+  safeToSpendLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 6,
+  },
+  safeToSpendLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  safeToSpendAmount: {
+    fontSize: 36,
+    lineHeight: 46,
+    fontWeight: '800',
+    letterSpacing: -0.8,
+    marginVertical: 4,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
+  },
+  safeToSpendSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: '500',
   },
-  topRightActions: {
+  currentBalanceCard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    borderRadius: 24,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 4,
+  },
+  balanceCardLeft: {
+    gap: 4,
+    flex: 1,
+  },
+  currentBalanceLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  currentBalanceValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.4,
+  },
+  balanceCardRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  syncBtn: {
-    flexDirection: 'row',
+  cardGraphicCluster: {
+    width: 60,
+    height: 38,
+    position: 'relative',
+    justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-    borderWidth: 1,
-    gap: 6,
+    marginRight: 4,
   },
-  syncDot: {
+  coinGoldBack: {
+    position: 'absolute',
+    left: 2,
+    top: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#F59E0B',
+    borderWidth: 2,
+    borderColor: '#FDE68A',
+  },
+  coinGoldFront: {
+    position: 'absolute',
+    left: 12,
+    top: 12,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FBBF24',
+    borderWidth: 2,
+    borderColor: '#FEF3C7',
+  },
+  miniBlackCard: {
+    position: 'absolute',
+    right: 0,
+    top: 2,
+    width: 38,
+    height: 26,
+    borderRadius: 6,
+    backgroundColor: '#0F172A',
+    padding: 3,
+    justifyContent: 'space-between',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 2,
+    transform: [{ rotate: '-8deg' }],
+  },
+  miniCardChip: {
     width: 6,
-    height: 6,
-    borderRadius: 3,
+    height: 5,
+    borderRadius: 1.5,
+    backgroundColor: '#F59E0B',
   },
-  syncBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
+  miniCardLine: {
+    width: 14,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: '#475569',
   },
-  authBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-    borderWidth: 1,
-  },
-  authBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  settingsTopBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1,
+  arrowCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  statusBanner: {
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
+  bodyContentArea: {
+    paddingHorizontal: 22,
+    paddingTop: 22,
+  },
+  sectionContainer: {
+    marginBottom: 28,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 16,
   },
-  statusBannerText: {
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  heroCard: {
-    backgroundColor: '#173D32',
-    borderRadius: 20,
-    padding: 22,
-    marginBottom: 24,
-    shadowColor: '#173D32',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 3,
-  },
-  heroLabel: {
-    color: '#A2B3AC',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-  },
-  heroAmountRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    marginVertical: 10,
-  },
-  heroAmount: {
-    color: '#F7F8F5',
-    fontSize: 32,
+  sectionTitle: {
+    fontSize: 17,
     fontWeight: '800',
-    letterSpacing: -0.8,
-    lineHeight: 40,
-    includeFontPadding: false,
-    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.3,
   },
-  heroCashflowRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 4,
-    marginBottom: 18,
-  },
-  cashflowCol: {
-    flex: 1,
-  },
-  cashflowDivider: {
-    width: 1,
-    height: 28,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    marginHorizontal: 12,
-  },
-  heroSubLabel: {
-    color: '#A2B3AC',
-    fontSize: 11,
-    marginBottom: 3,
-  },
-  incomeAmount: {
-    color: '#C9F36A',
-    fontSize: 15,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  expenseAmount: {
-    color: '#E58A73',
-    fontSize: 15,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  heroPacingBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 16,
-  },
-  heroPacingLeft: {
-    flex: 1,
-    marginRight: 8,
-  },
-  heroPacingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  heroPacingTitle: {
-    color: '#F7F8F5',
+  seeAllText: {
     fontSize: 13,
     fontWeight: '700',
   },
-  heroPacingSub: {
-    color: '#A2B3AC',
-    fontSize: 11,
-    lineHeight: 15,
+  recentActivitySub: {
+    fontSize: 12,
+    fontWeight: '500',
   },
-  heroActionBtn: {
-    backgroundColor: '#C9F36A',
-    height: 48,
+  budgetCarousel: {
+    flexDirection: 'row',
+    overflow: 'visible',
+  },
+  budgetDesktopGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 14,
+  },
+  emptyBudgetCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 18,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  emptyBudgetText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  openListContainer: {
+    gap: 4,
+  },
+  quickShortcutsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 20,
+  },
+  quickShortcutPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  quickShortcutPillCompact: {
+    flexBasis: '40%',
+    flexGrow: 1,
+    gap: 6,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+  },
+  quickShortcutIcon: {
+    width: 24,
+    height: 24,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroActionText: {
-    color: '#173D32',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-    marginTop: 4,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
-  sectionSubtitle: {
+  quickShortcutText: {
     fontSize: 12,
-    fontWeight: '500',
-  },
-  resetWalletsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  resetWalletsText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  walletScroll: {
-    marginBottom: 24,
-  },
-  walletCard: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    minWidth: 140,
-    marginRight: 10,
-  },
-  walletName: {
-    fontSize: 12,
-    marginBottom: 4,
-    fontWeight: '500',
-  },
-  walletBalance: {
-    fontSize: 16,
     fontWeight: '700',
-    letterSpacing: -0.2,
-    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
-  flatListCard: {
-    borderRadius: 16,
+  budgetDesktopCard: {
+    flex: 1,
+    minWidth: 200,
+    maxWidth: 260,
+    marginRight: 0,
+  },
+  recentActivityDesktopCard: {
+    borderRadius: 24,
     borderWidth: 1,
-    paddingHorizontal: 16,
-    marginBottom: 24,
+    padding: 16,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
   },
 });

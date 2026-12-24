@@ -2,6 +2,8 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithCredential,
   GoogleAuthProvider,
   signOut as firebaseSignOut,
@@ -11,9 +13,18 @@ import {
 import { auth } from './firebase';
 
 const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: 'select_account',
+});
 
 export const authService = {
   subscribeAuth(callback: (user: User | null) => void) {
+    // Pada web, periksa apakah pengguna baru saja kembali dari alur signInWithRedirect
+    if (typeof window !== 'undefined' && window.document) {
+      getRedirectResult(auth).catch(() => {
+        // Abaikan error jika bukan redirect flow
+      });
+    }
     return onAuthStateChanged(auth, callback);
   },
 
@@ -31,14 +42,28 @@ export const authService = {
     return cred.user;
   },
 
-  async signInWithGoogle(): Promise<User> {
+  async signInWithGoogle(): Promise<User | void> {
     if (typeof window === 'undefined' || !window.document) {
       throw new Error(
-        'Login Google via popup hanya didukung pada Web. Di Android/iOS silakan gunakan Masuk dengan Email & Password atau Masuk sebagai Tamu.'
+        'Login Google via popup/redirect hanya didukung pada Web. Di Android/iOS silakan gunakan Masuk dengan Email & Password atau Masuk sebagai Tamu.'
       );
     }
-    const cred = await signInWithPopup(auth, googleProvider);
-    return cred.user;
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      return cred.user;
+    } catch (err: any) {
+      // Jika popup diblokir oleh browser atau terputus komunikasi lintas domain (COOP/privacy isolation),
+      // otomatis beralih ke alur redirect halaman penuh yang 100% aman dan tidak terpengaruh blokir popup.
+      if (
+        err?.code === 'auth/popup-closed-by-user' ||
+        err?.code === 'auth/popup-blocked' ||
+        err?.code === 'auth/cancelled-popup-request'
+      ) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+      throw err;
+    }
   },
 
   async signInWithGoogleIdToken(idToken: string): Promise<User> {

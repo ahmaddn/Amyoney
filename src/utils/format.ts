@@ -80,6 +80,21 @@ export function formatRupiah(amountInIDR: number, overrideCode?: CurrencyCode): 
 
 export const formatCurrency = formatRupiah;
 
+/** Format ringkas untuk label grafik, misal Rp1,5jt. */
+export function formatCompactRupiah(amountInIDR: number, overrideCode?: CurrencyCode): string {
+  const code = overrideCode || currentCurrencyCode;
+  const config = SUPPORTED_CURRENCIES[code] || SUPPORTED_CURRENCIES.IDR;
+  const isNegative = amountInIDR < 0;
+  const convertedAmount = exchangeRateService.convertFromIDR(Math.abs(amountInIDR), code);
+  const formatted = new Intl.NumberFormat(config.locale, {
+    style: 'currency',
+    currency: config.code,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(convertedAmount);
+  return isNegative ? `-${formatted}` : formatted;
+}
+
 export function formatDateIndo(dateStr: string): string {
   if (!dateStr) return '';
   const date = new Date(dateStr);

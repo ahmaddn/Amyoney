@@ -9,10 +9,56 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { firestore } from './firebase';
-import { Category, Transaction, Wallet } from '@/types/money';
+import { BudgetPlan, Category, Transaction, Wallet } from '@/types/money';
 import { EXPANDED_DEFAULT_EXPENSES, EXPANDED_DEFAULT_INCOMES } from '@/constants/default-categories';
 
 export const firestoreService = {
+  // Listener Realtime Budget Plans
+  subscribeBudgetPlans(uid: string, onUpdate: (plans: BudgetPlan[]) => void) {
+    const colRef = collection(firestore, `users/${uid}/budget_plans`);
+    const q = query(colRef, orderBy('startDate', 'desc'));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const items = snapshot.docs.map((d) => d.data() as BudgetPlan);
+        onUpdate(items);
+      },
+      (error) => {
+        console.warn('Firestore budget_plans listener error:', error.message);
+      }
+    );
+  },
+
+  // Tambah / Update Budget Plan (sanitasi undefined agar aman untuk Firestore)
+  async setBudgetPlan(uid: string, plan: BudgetPlan, deactivateIds: string[] = []) {
+    const payload = {
+      ...plan,
+      description: plan.description?.trim() ? plan.description.trim() : null,
+      archived: Boolean(plan.archived),
+    };
+    if (deactivateIds.length === 0) {
+      const docRef = doc(collection(firestore, `users/${uid}/budget_plans`), plan.id);
+      await setDoc(docRef, payload, { merge: true });
+      return;
+    }
+
+    const batch = writeBatch(firestore);
+    const colRef = collection(firestore, `users/${uid}/budget_plans`);
+    for (const otherId of deactivateIds) {
+      if (otherId !== plan.id) {
+        batch.set(doc(colRef, otherId), { isActive: false }, { merge: true });
+      }
+    }
+    batch.set(doc(colRef, plan.id), payload, { merge: true });
+    await batch.commit();
+  },
+
+  // Hapus Budget Plan
+  async deleteBudgetPlan(uid: string, planId: string) {
+    const docRef = doc(collection(firestore, `users/${uid}/budget_plans`), planId);
+    await deleteDoc(docRef);
+  },
+
   // Listener Realtime Wallets
   subscribeWallets(uid: string, onUpdate: (wallets: Wallet[]) => void) {
     const colRef = collection(firestore, `users/${uid}/wallets`);
@@ -81,7 +127,7 @@ export const firestoreService = {
         type: 'expense',
         icon: def.icon,
         color: def.color,
-        monthlyBudget: def.defaultBudget || 0,
+        monthlyBudget: 0,
         updatedAt: now,
       };
       batch.set(doc(collection(firestore, `users/${uid}/categories`), c.id), c);

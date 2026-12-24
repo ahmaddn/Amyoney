@@ -1,36 +1,38 @@
-import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AddTransactionModal } from '@/components/money/add-transaction-modal';
 import { GuestLockModal } from '@/components/money/guest-lock-modal';
 import { OnlineSyncPromptModal } from '@/components/money/online-sync-prompt-modal';
 import { CustomTabBar, TabKey } from '@/components/navigation/custom-tab-bar';
-import { PatchNotesModal, APP_PATCH_NOTES } from '@/components/settings/patch-notes-modal';
+import { QuickActionMenu } from '@/components/navigation/quick-action-menu';
+import { APP_PATCH_NOTES, PatchNotesModal } from '@/components/settings/patch-notes-modal';
 import { BudgetTab } from '@/components/tabs/budget-tab';
 import { OverviewTab } from '@/components/tabs/overview-tab';
 import { SavingsDebtsTab } from '@/components/tabs/savings-debts-tab';
 import { SettingsTab } from '@/components/tabs/settings-tab';
 import { StatsTab } from '@/components/tabs/stats-tab';
 import { TransactionsTab } from '@/components/tabs/transactions-tab';
-import { ThemedText } from '@/components/themed-text';
 import { useAuth } from '@/context/auth-context';
 import { useAppTheme } from '@/context/theme-context';
 import { useMoneyData } from '@/hooks/use-money-data';
 import { syncLocalToFirebase } from '@/services/sync';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useState } from 'react';
+import { Modal, Platform, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import AuthScreen from './auth';
 
 const LAST_SEEN_PATCH_VERSION_KEY = '@amyoney_last_seen_patch_version';
 
 export default function MainApp() {
-  const { colors } = useAppTheme();
+  const { colors, resolvedTheme } = useAppTheme();
 
   const { user, isGuest, loading: authLoading, exitGuestMode } = useAuth();
   const { wallets, categories, addTransaction, addCategory } = useMoneyData();
 
   const [activeTab, setActiveTab] = useState<TabKey>('index');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isQuickActionOpen, setIsQuickActionOpen] = useState(false);
+  const [defaultAddType, setDefaultAddType] = useState<'expense' | 'income' | 'transfer'>('expense');
+  const [isAutoScanRequested, setIsAutoScanRequested] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [lockedFeatureName, setLockedFeatureName] = useState<string | null>(null);
   const [showOnlineSyncPrompt, setShowOnlineSyncPrompt] = useState(false);
@@ -124,148 +126,197 @@ export default function MainApp() {
 
   // 3. User sudah login atau masuk sebagai tamu: Tampilkan Dashboard utama
   return (
-    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Universal Top Header (Tampil di setiap tab selain Beranda yang sudah memiliki header terintegrasi) */}
-      {activeTab !== 'index' && (
-        <View style={[styles.universalTopBar, { backgroundColor: colors.backgroundElement, borderBottomColor: colors.border }]}>
-          <ThemedText style={[styles.universalPageTitle, { color: colors.text }]}>
-            {getPageTitle(activeTab)}
-          </ThemedText>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Buka Pengaturan Universal"
-            style={[styles.universalSettingsBtn, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}
-            onPress={() => setIsSettingsModalOpen(true)}
-          >
-            <Ionicons name="settings-outline" size={18} color={colors.text} />
-          </Pressable>
-        </View>
-      )}
-
-      {/* Konten Tab Aktif */}
-      <View style={styles.contentArea}>
-        {activeTab === 'index' && (
-          <OverviewTab
-            onOpenAddModal={() => setIsAddModalOpen(true)}
-            onOpenAuth={() => setIsSettingsModalOpen(true)}
-            onOpenSettings={() => setIsSettingsModalOpen(true)}
-            onOpenBudget={() => {
-              if (isGuest) {
-                setLockedFeatureName('Pagu Anggaran Bulanan');
-                return;
-              }
-              setActiveTab('budget');
-            }}
-            onOpenStats={() => {
-              if (isGuest) {
-                setLockedFeatureName('Statistik & Analisis Keuangan');
-                return;
-              }
-              setActiveTab('stats');
-            }}
-            onRequireAuth={(name) => setLockedFeatureName(name)}
-          />
-        )}
-        {activeTab === 'transactions' && <TransactionsTab />}
-        {activeTab === 'savings' && <SavingsDebtsTab />}
-        {activeTab === 'stats' && <StatsTab />}
-        {activeTab === 'budget' && <BudgetTab />}
-        {activeTab === 'settings' && <SettingsTab />}
-      </View>
-
-      {/* Persistent Bottom Navigation Bar */}
-      <CustomTabBar
-        currentTab={activeTab}
-        onSelectTab={(tab) => {
-          if (isGuest && (tab === 'stats' || tab === 'budget' || tab === 'savings')) {
-            const name =
-              tab === 'stats'
-                ? 'Statistik & Analisis Keuangan'
-                : tab === 'savings'
-                ? 'Tabungan & Buku Hutang'
-                : 'Pagu Anggaran Bulanan';
-            setLockedFeatureName(name);
-            return;
-          }
-          setActiveTab(tab);
-        }}
-        onPressAdd={() => setIsAddModalOpen(true)}
-      />
-
-      {/* Bottom Sheet Modal Catat Transaksi */}
-      <AddTransactionModal
-        visible={isAddModalOpen}
-        wallets={wallets}
-        categories={categories}
-        onClose={() => setIsAddModalOpen(false)}
-        onRequireAuth={(name) => setLockedFeatureName(name)}
-        onAddCategory={async (newCat) => {
-          await addCategory({
-            ...newCat,
-            monthlyBudget: 0,
-          });
-        }}
-        onSubmit={async (data) => {
-          await addTransaction({
-            id: `tx_${Date.now()}`,
-            ...data,
-          });
-        }}
-      />
-
-      {/* Dialog Proteksi Fitur Khusus Tamu */}
-      <GuestLockModal
-        visible={Boolean(lockedFeatureName)}
-        featureName={lockedFeatureName || ''}
-        onClose={() => setLockedFeatureName(null)}
-        onLogin={() => {
-          setLockedFeatureName(null);
-          exitGuestMode();
-        }}
-      />
-
-      {/* Modal Perintah Sync Otomatis Saat Kembali Online */}
-      <OnlineSyncPromptModal
-        visible={showOnlineSyncPrompt}
-        isSyncing={isSyncingFromPrompt}
-        onClose={() => setShowOnlineSyncPrompt(false)}
-        onSync={handleExecutePromptSync}
-      />
-
-      {/* Modal Pengaturan Universal (Bisa dibuka dari halaman manapun) */}
-      <Modal
-        visible={isSettingsModalOpen}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setIsSettingsModalOpen(false)}
+    <View style={[styles.outerWrapper, { backgroundColor: resolvedTheme === 'dark' ? '#04070A' : '#EFF2F6' }]}>
+      <SafeAreaView
+        edges={['top']}
+        style={[
+          styles.container,
+          {
+            backgroundColor: colors.background,
+            borderColor: resolvedTheme === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
+          },
+        ]}
       >
-        <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
-          <SettingsTab onClose={() => setIsSettingsModalOpen(false)} />
-        </SafeAreaView>
-      </Modal>
+        {/* Konten Tab Aktif */}
+        <View style={styles.contentArea}>
+          {activeTab === 'index' && (
+            <OverviewTab
+              onOpenAddModal={(type, autoScan) => {
+                if (type) setDefaultAddType(type);
+                setIsAutoScanRequested(Boolean(autoScan));
+                setIsAddModalOpen(true);
+              }}
+              onOpenAuth={() => setActiveTab('settings')}
+              onOpenSettings={() => setActiveTab('settings')}
+              onOpenBudget={() => {
+                if (isGuest) {
+                  setLockedFeatureName('Pagu Anggaran Bulanan');
+                  return;
+                }
+                setActiveTab('budget');
+              }}
+              onOpenStats={() => {
+                if (isGuest) {
+                  setLockedFeatureName('Statistik & Analisis Keuangan');
+                  return;
+                }
+                setActiveTab('stats');
+              }}
+              onOpenSavings={() => {
+                if (isGuest) {
+                  setLockedFeatureName('Tabungan & Buku Hutang');
+                  return;
+                }
+                setActiveTab('savings');
+              }}
+              onOpenTransactions={() => setActiveTab('transactions')}
+              onRequireAuth={(name) => setLockedFeatureName(name)}
+            />
+          )}
+          {activeTab === 'transactions' && <TransactionsTab />}
+          {activeTab === 'savings' && <SavingsDebtsTab />}
+          {activeTab === 'stats' && <StatsTab />}
+          {activeTab === 'budget' && <BudgetTab />}
+          {activeTab === 'settings' && <SettingsTab />}
+        </View>
 
-      {/* Modal Otomatis: Tampil saat ada pembaruan fitur / versi baru */}
-      <PatchNotesModal
-        visible={showNewUpdateModal}
-        onClose={async () => {
-          setShowNewUpdateModal(false);
-          const latestVersion = APP_PATCH_NOTES[0]?.version;
-          if (latestVersion) {
-            await AsyncStorage.setItem(LAST_SEEN_PATCH_VERSION_KEY, latestVersion);
-          }
-        }}
-      />
-    </SafeAreaView>
+        {/* Persistent Bottom Navigation Bar */}
+        <CustomTabBar
+          currentTab={activeTab}
+          onSelectTab={(tab) => {
+            if (isGuest && (tab === 'stats' || tab === 'budget' || tab === 'savings')) {
+              const name =
+                tab === 'stats'
+                  ? 'Statistik & Analisis Keuangan'
+                  : tab === 'savings'
+                    ? 'Tabungan & Buku Hutang'
+                    : 'Pagu Anggaran Bulanan';
+              setLockedFeatureName(name);
+              return;
+            }
+            setActiveTab(tab);
+          }}
+          onPressAdd={() => setIsQuickActionOpen(true)}
+        />
+
+        {/* Speed Dial Menu Aksi Cepat Melayang (ala Kippo) */}
+        <QuickActionMenu
+          visible={isQuickActionOpen}
+          onClose={() => setIsQuickActionOpen(false)}
+          onSelectAction={(action) => {
+            if (action === 'category') {
+              setActiveTab('budget');
+            } else if (action === 'scan') {
+              setDefaultAddType('expense');
+              setIsAutoScanRequested(true);
+              setIsAddModalOpen(true);
+            } else {
+              setDefaultAddType(action);
+              setIsAutoScanRequested(false);
+              setIsAddModalOpen(true);
+            }
+          }}
+        />
+
+        {/* Bottom Sheet Modal Catat Transaksi */}
+        <AddTransactionModal
+          visible={isAddModalOpen}
+          initialType={defaultAddType}
+          autoScan={isAutoScanRequested}
+          wallets={wallets}
+          categories={categories}
+          onClose={() => {
+            setIsAddModalOpen(false);
+            setIsAutoScanRequested(false);
+          }}
+          onRequireAuth={(name) => setLockedFeatureName(name)}
+          onAddCategory={async (newCat) => {
+            await addCategory({
+              ...newCat,
+              monthlyBudget: 0,
+            });
+          }}
+          onSubmit={async (data) => {
+            await addTransaction({
+              id: `tx_${Date.now()}`,
+              ...data,
+            });
+          }}
+        />
+
+        {/* Dialog Proteksi Fitur Khusus Tamu */}
+        <GuestLockModal
+          visible={Boolean(lockedFeatureName)}
+          featureName={lockedFeatureName || ''}
+          onClose={() => setLockedFeatureName(null)}
+          onLogin={() => {
+            setLockedFeatureName(null);
+            exitGuestMode();
+          }}
+        />
+
+        {/* Modal Perintah Sync Otomatis Saat Kembali Online */}
+        <OnlineSyncPromptModal
+          visible={showOnlineSyncPrompt}
+          isSyncing={isSyncingFromPrompt}
+          onClose={() => setShowOnlineSyncPrompt(false)}
+          onSync={handleExecutePromptSync}
+        />
+
+        {/* Modal Pengaturan Universal (Bisa dibuka dari halaman manapun) */}
+        <Modal
+          visible={isSettingsModalOpen}
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setIsSettingsModalOpen(false)}
+        >
+          <View style={{ flex: 1, backgroundColor: resolvedTheme === 'dark' ? '#04070A' : '#EFF2F6', alignItems: 'center' }}>
+            <SafeAreaView
+              edges={['top', 'bottom']}
+              style={{
+                flex: 1,
+                width: '100%',
+                maxWidth: Platform.OS === 'web' ? 640 : undefined,
+                backgroundColor: colors.background,
+                borderLeftWidth: Platform.OS === 'web' ? 1 : 0,
+                borderRightWidth: Platform.OS === 'web' ? 1 : 0,
+                borderColor: resolvedTheme === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
+              }}
+            >
+              <SettingsTab onClose={() => setIsSettingsModalOpen(false)} />
+            </SafeAreaView>
+          </View>
+        </Modal>
+
+        {/* Modal Otomatis: Tampil saat ada pembaruan fitur / versi baru */}
+        <PatchNotesModal
+          visible={showNewUpdateModal}
+          onClose={async () => {
+            setShowNewUpdateModal(false);
+            const latestVersion = APP_PATCH_NOTES[0]?.version;
+            if (latestVersion) {
+              await AsyncStorage.setItem(LAST_SEEN_PATCH_VERSION_KEY, latestVersion);
+            }
+          }}
+        />
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  outerWrapper: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+  },
   container: {
     flex: 1,
+    width: '100%',
   },
   contentArea: {
     flex: 1,
+    width: '100%',
   },
   universalTopBar: {
     flexDirection: 'row',

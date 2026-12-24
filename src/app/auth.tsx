@@ -16,6 +16,7 @@ import * as AuthSession from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { useAuth } from '@/context/auth-context';
+import { getPresetIcon } from '@/constants/brand-icons';
 import { useAppTheme } from '@/context/theme-context';
 import { authService } from '@/services/auth-service';
 
@@ -30,7 +31,7 @@ interface AuthScreenProps {
 }
 
 export default function AuthScreen({ onDismiss }: AuthScreenProps) {
-  const { colors } = useAppTheme();
+  const { colors, colorPreset } = useAppTheme();
   const { user, signOut, signInWithGoogle, continueAsGuest } = useAuth();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -153,7 +154,7 @@ export default function AuthScreen({ onDismiss }: AuthScreenProps) {
           {/* Brand Header */}
           <View style={styles.brandHeader}>
             <Image
-              source={require('@/assets/images/icon.png')}
+              source={getPresetIcon(colorPreset)}
               style={styles.logoBadgeImage}
               resizeMode="cover"
             />
@@ -397,6 +398,9 @@ const styles = StyleSheet.create({
     padding: 24,
     justifyContent: 'center',
     minHeight: '100%',
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? 440 : undefined,
+    alignSelf: 'center',
   },
   brandHeader: {
     alignItems: 'center',

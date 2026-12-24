@@ -406,6 +406,7 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   backdrop: {
     position: 'absolute',
@@ -416,9 +417,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
   containerSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? 480 : undefined,
+    alignSelf: 'center',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     maxHeight: '85%',
+    borderWidth: 1,
+    borderBottomWidth: 0,
   },
   header: {
     flexDirection: 'row',

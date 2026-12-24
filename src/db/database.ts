@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
-import { Category, Transaction, Wallet } from '@/types/money';
+import { BudgetPlan, Category, Transaction, Wallet } from '@/types/money';
 import { EXPANDED_DEFAULT_EXPENSES, EXPANDED_DEFAULT_INCOMES } from '@/constants/default-categories';
 
 const DB_NAME = 'amyoney.db';
@@ -12,6 +12,7 @@ const memoryStorage = {
   wallets: [] as Wallet[],
   categories: [] as Category[],
   transactions: [] as Transaction[],
+  budgetPlans: [] as BudgetPlan[],
   savingGoals: [] as any[],
   debts: [] as any[],
 };
@@ -99,7 +100,31 @@ export async function initDatabase(): Promise<void> {
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS budget_plans (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      periodType TEXT NOT NULL,
+      totalBudget REAL NOT NULL,
+      startDate TEXT NOT NULL,
+      endDate TEXT NOT NULL,
+      durationDays INTEGER NOT NULL,
+      isActive INTEGER DEFAULT 1,
+      archived INTEGER DEFAULT 0,
+      allocationsJson TEXT,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
   `);
+
+  // Migrasi untuk database yang sudah ada sebelum kolom baru ditambahkan
+  try {
+    await db.execAsync('ALTER TABLE budget_plans ADD COLUMN description TEXT;');
+  } catch {}
+  try {
+    await db.execAsync('ALTER TABLE budget_plans ADD COLUMN archived INTEGER DEFAULT 0;');
+  } catch {}
 
   // Cek apakah data awal sudah ada
   const walletCheck = await db.getFirstAsync<{ count: number }>('SELECT count(*) as count FROM wallets;');
@@ -124,7 +149,7 @@ function seedDefaultDataInMemory() {
       type: 'expense',
       icon: def.icon,
       color: def.color,
-      monthlyBudget: def.defaultBudget || 0,
+      monthlyBudget: 0,
       updatedAt: now,
     });
   });
@@ -160,7 +185,7 @@ async function seedDefaultData(db: SQLite.SQLiteDatabase) {
       const def = EXPANDED_DEFAULT_EXPENSES[i];
       await db.runAsync(
         'INSERT INTO categories (id, name, type, icon, color, monthlyBudget, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [`c_exp_${i + 1}`, def.name, 'expense', def.icon, def.color, def.defaultBudget || 0, now]
+        [`c_exp_${i + 1}`, def.name, 'expense', def.icon, def.color, 0, now]
       );
     }
 
@@ -558,5 +583,139 @@ export const dbRepository = {
       return;
     }
     await db.runAsync('DELETE FROM debts WHERE id = ?;', [id]);
+  },
+
+  // Budget Plans (Pagu Anggaran Fleksibel Per Periode)
+  async getBudgetPlans(): Promise<BudgetPlan[]> {
+    const db = await getDatabase();
+    if (!db) return [...memoryStorage.budgetPlans];
+    const rows = await db.getAllAsync<any>('SELECT * FROM budget_plans ORDER BY startDate DESC, createdAt DESC;');
+    return rows.map((r) => {
+      let allocations: { [catId: string]: number } = {};
+      try {
+        if (r.allocationsJson) allocations = JSON.parse(r.allocationsJson);
+      } catch {}
+      return {
+        id: r.id,
+        name: r.name,
+        description: r.description || undefined,
+        periodType: r.periodType as any,
+        totalBudget: r.totalBudget,
+        startDate: r.startDate,
+        endDate: r.endDate,
+        durationDays: r.durationDays,
+        isActive: Boolean(r.isActive),
+        archived: Boolean(r.archived),
+        allocations,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+      };
+    });
+  },
+
+  async addBudgetPlan(plan: BudgetPlan): Promise<void> {
+    const db = await getDatabase();
+    const allocationsJson = JSON.stringify(plan.allocations || {});
+    if (!db) {
+      // Jika dijadikan aktif, nonaktifkan yang lain
+      if (plan.isActive) {
+        memoryStorage.budgetPlans.forEach((p) => { p.isActive = false; });
+      }
+      memoryStorage.budgetPlans.unshift(plan);
+      return;
+    }
+    await db.withTransactionAsync(async () => {
+      if (plan.isActive) {
+        await db.runAsync('UPDATE budget_plans SET isActive = 0;');
+      }
+      await db.runAsync(
+        `INSERT INTO budget_plans (id, name, description, periodType, totalBudget, startDate, endDate, durationDays, isActive, archived, allocationsJson, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          plan.id,
+          plan.name,
+          plan.description || null,
+          plan.periodType,
+          plan.totalBudget,
+          plan.startDate,
+          plan.endDate,
+          plan.durationDays,
+          plan.isActive ? 1 : 0,
+          plan.archived ? 1 : 0,
+          allocationsJson,
+          plan.createdAt,
+          plan.updatedAt,
+        ]
+      );
+    });
+  },
+
+  async updateBudgetPlan(id: string, updates: Partial<BudgetPlan>): Promise<void> {
+    const now = new Date().toISOString();
+    const db = await getDatabase();
+    if (!db) {
+      const idx = memoryStorage.budgetPlans.findIndex((p) => p.id === id);
+      if (idx !== -1) {
+        if (updates.isActive) {
+          memoryStorage.budgetPlans.forEach((p) => { p.isActive = false; });
+        }
+        memoryStorage.budgetPlans[idx] = { ...memoryStorage.budgetPlans[idx], ...updates, updatedAt: now };
+      }
+      return;
+    }
+
+    await db.withTransactionAsync(async () => {
+      const current = await db.getFirstAsync<any>('SELECT * FROM budget_plans WHERE id = ?;', [id]);
+      if (!current) return;
+
+      let currentAlloc = {};
+      try {
+        if (current.allocationsJson) currentAlloc = JSON.parse(current.allocationsJson);
+      } catch {}
+
+      const merged = {
+        name: updates.name ?? current.name,
+        description: updates.description !== undefined ? (updates.description || null) : (current.description ?? null),
+        periodType: updates.periodType ?? current.periodType,
+        totalBudget: updates.totalBudget ?? current.totalBudget,
+        startDate: updates.startDate ?? current.startDate,
+        endDate: updates.endDate ?? current.endDate,
+        durationDays: updates.durationDays ?? current.durationDays,
+        isActive: updates.isActive !== undefined ? (updates.isActive ? 1 : 0) : current.isActive,
+        archived: updates.archived !== undefined ? (updates.archived ? 1 : 0) : (current.archived ? 1 : 0),
+        allocationsJson: updates.allocations !== undefined ? JSON.stringify(updates.allocations) : JSON.stringify(currentAlloc),
+        updatedAt: now,
+      };
+
+      if (updates.isActive) {
+        await db.runAsync('UPDATE budget_plans SET isActive = 0 WHERE id != ?;', [id]);
+      }
+      await db.runAsync(
+        `UPDATE budget_plans SET name = ?, description = ?, periodType = ?, totalBudget = ?, startDate = ?, endDate = ?, durationDays = ?, isActive = ?, archived = ?, allocationsJson = ?, updatedAt = ? WHERE id = ?;`,
+        [
+          merged.name,
+          merged.description,
+          merged.periodType,
+          merged.totalBudget,
+          merged.startDate,
+          merged.endDate,
+          merged.durationDays,
+          merged.isActive,
+          merged.archived,
+          merged.allocationsJson,
+          merged.updatedAt,
+          id,
+        ]
+      );
+    });
+  },
+
+  async deleteBudgetPlan(id: string): Promise<void> {
+    const db = await getDatabase();
+    if (!db) {
+      memoryStorage.budgetPlans = memoryStorage.budgetPlans.filter((p) => p.id !== id);
+      return;
+    }
+    await db.runAsync('DELETE FROM budget_plans WHERE id = ?;', [id]);
   },
 };

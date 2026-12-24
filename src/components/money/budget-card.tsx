@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/context/theme-context';
 import { BudgetProgress } from '@/types/money';
 import { formatRupiah } from '@/utils/format';
@@ -16,51 +17,76 @@ export function BudgetCard({ progress, onEditBudget, onEditCategory }: BudgetCar
 
   // Bar progress: Fresh Lime untuk kondisi aman, Terracotta bila overbudget
   const barColor = isOverBudget ? colors.expense : colors.brandAccent;
+  const iconName = category.icon || 'cart-outline';
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.backgroundElement,
+          borderColor: colors.border,
+        },
+      ]}
+    >
       <View style={styles.headerRow}>
-        <View style={styles.titleArea}>
-          <ThemedText style={[styles.categoryName, { color: colors.text }]}>
-            {category.name}
-          </ThemedText>
-          <ThemedText style={[styles.ratioText, { color: colors.textSecondary }]}>
-            Terpakai {formatRupiah(spent, currency)} dari {formatRupiah(allocated, currency)}
-          </ThemedText>
+        <View style={styles.leftInfoRow}>
+          <View style={[styles.iconCircle, { backgroundColor: category.color ? `${category.color}22` : colors.backgroundSelected }]}>
+            <Ionicons name={iconName as any} size={18} color={category.color || colors.brandPrimary} />
+          </View>
+          <View style={styles.titleArea}>
+            <ThemedText style={[styles.categoryName, { color: colors.text }]}>
+              {category.name}
+            </ThemedText>
+            <ThemedText style={[styles.ratioText, { color: colors.textSecondary }]}>
+              {formatRupiah(spent, currency)} <ThemedText style={{ color: colors.textSecondary, opacity: 0.7 }}>/ {formatRupiah(allocated, currency)}</ThemedText>
+            </ThemedText>
+          </View>
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={styles.actionButtonGroup}>
+          {onEditBudget && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Ubah pagu anggaran kategori ${category.name}`}
+              onPress={() => onEditBudget(category)}
+              hitSlop={8}
+              style={[
+                styles.editBtn,
+                {
+                  backgroundColor: colors.backgroundSelected,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Ionicons name="pencil-outline" size={12} color={colors.text} style={{ marginRight: 3 }} />
+              <ThemedText style={[styles.editText, { color: colors.text }]}>
+                Atur
+              </ThemedText>
+            </Pressable>
+          )}
+
           {onEditCategory && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Ubah detail kategori ${category.name}`}
               onPress={() => onEditCategory(category)}
               hitSlop={8}
-              style={[styles.editBtn, { borderColor: colors.border }]}
+              style={[
+                styles.iconOnlyBtn,
+                {
+                  backgroundColor: colors.backgroundSelected,
+                  borderColor: colors.border,
+                },
+              ]}
             >
-              <ThemedText style={[styles.editText, { color: colors.textSecondary }]}>
-                Kategori
-              </ThemedText>
-            </Pressable>
-          )}
-
-          {onEditBudget && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Ubah budget kategori ${category.name}`}
-              onPress={() => onEditBudget(category)}
-              hitSlop={8}
-              style={[styles.editBtn, { borderColor: colors.border, backgroundColor: colors.backgroundSelected }]}
-            >
-              <ThemedText style={[styles.editText, { color: colors.brandPrimary, fontWeight: '700' }]}>
-                Pagu
-              </ThemedText>
+              <Ionicons name="ellipsis-horizontal" size={14} color={colors.textSecondary} />
             </Pressable>
           )}
         </View>
       </View>
 
-      {/* Progress track presisi 4px */}
+      {/* Progress track presisi 4px ala Kippo */}
       <View style={[styles.track, { backgroundColor: colors.backgroundSelected }]}>
         <View
           style={[
@@ -84,7 +110,12 @@ export function BudgetCard({ progress, onEditBudget, onEditCategory }: BudgetCar
             ? `Melebihi ${formatRupiah(Math.abs(remaining), currency)}`
             : `Tersisa ${formatRupiah(remaining, currency)}`}
         </ThemedText>
-        <ThemedText style={[styles.percentText, { color: colors.text }]}>
+        <ThemedText
+          style={[
+            styles.percentText,
+            { color: isOverBudget ? colors.expense : colors.text },
+          ]}
+        >
           {percentUsed}%
         </ThemedText>
       </View>
@@ -95,19 +126,36 @@ export function BudgetCard({ progress, onEditBudget, onEditCategory }: BudgetCar
 const styles = StyleSheet.create({
   card: {
     padding: 16,
-    borderRadius: 14,
+    borderRadius: 20,
     borderWidth: 1,
     marginBottom: 10,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 12,
+  },
+  leftInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+    paddingRight: 8,
+  },
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   titleArea: {
     flex: 1,
-    paddingRight: 10,
   },
   categoryName: {
     fontSize: 15,
@@ -117,16 +165,33 @@ const styles = StyleSheet.create({
   },
   ratioText: {
     fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  actionButtonGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   editBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 12,
     borderWidth: 1,
+  },
+  iconOnlyBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   editText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   track: {
     height: 5,
@@ -151,5 +216,6 @@ const styles = StyleSheet.create({
   percentText: {
     fontSize: 12,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
 });

@@ -1,10 +1,11 @@
-import { Category, Transaction, Wallet } from '@/types/money';
+import { BudgetPlan, Category, Transaction, Wallet } from '@/types/money';
 
 // Mock storage untuk Web browser
 const memoryStorage = {
   wallets: [] as Wallet[],
   categories: [] as Category[],
   transactions: [] as Transaction[],
+  budgetPlans: [] as BudgetPlan[],
   savingGoals: [] as any[],
   debts: [] as any[],
 };
@@ -17,10 +18,10 @@ function seedDefaultDataInMemory() {
     { id: 'w_ewallet', name: 'Dompet Digital', type: 'ewallet', balance: 350000, color: '#F59E0B', isDefault: false, updatedAt: now },
   ];
   memoryStorage.categories = [
-    { id: 'c_food', name: 'Makanan & Minuman', type: 'expense', monthlyBudget: 1800000, color: '#EF4444', updatedAt: now },
-    { id: 'c_transport', name: 'Transportasi', type: 'expense', monthlyBudget: 600000, color: '#F97316', updatedAt: now },
-    { id: 'c_bills', name: 'Tagihan & Langganan', type: 'expense', monthlyBudget: 800000, color: '#8B5CF6', updatedAt: now },
-    { id: 'c_shopping', name: 'Belanja & Pribadi', type: 'expense', monthlyBudget: 500000, color: '#EC4899', updatedAt: now },
+    { id: 'c_food', name: 'Makanan & Minuman', type: 'expense', monthlyBudget: 0, color: '#EF4444', updatedAt: now },
+    { id: 'c_transport', name: 'Transportasi', type: 'expense', monthlyBudget: 0, color: '#F97316', updatedAt: now },
+    { id: 'c_bills', name: 'Tagihan & Langganan', type: 'expense', monthlyBudget: 0, color: '#8B5CF6', updatedAt: now },
+    { id: 'c_shopping', name: 'Belanja & Pribadi', type: 'expense', monthlyBudget: 0, color: '#EC4899', updatedAt: now },
     { id: 'c_salary', name: 'Gaji Pokok', type: 'income', monthlyBudget: 0, color: '#10B981', updatedAt: now },
     { id: 'c_side', name: 'Penghasilan Tambahan', type: 'income', monthlyBudget: 0, color: '#06B6D4', updatedAt: now },
   ];
@@ -146,6 +147,50 @@ export const dbRepository = {
       memoryStorage.categories[idx].monthlyBudget = monthlyBudget;
       memoryStorage.categories[idx].updatedAt = updatedAt;
     }
+  },
+
+  async updateCategory(categoryId: string, updates: Partial<Category>): Promise<void> {
+    const updatedAt = new Date().toISOString();
+    const idx = memoryStorage.categories.findIndex((c) => c.id === categoryId);
+    if (idx !== -1) {
+      memoryStorage.categories[idx] = { ...memoryStorage.categories[idx], ...updates, updatedAt };
+    }
+  },
+
+  async deleteCategory(categoryId: string): Promise<void> {
+    memoryStorage.categories = memoryStorage.categories.filter((c) => c.id !== categoryId);
+  },
+
+  async getBudgetPlans(): Promise<BudgetPlan[]> {
+    return [...memoryStorage.budgetPlans].sort((a, b) => b.startDate.localeCompare(a.startDate));
+  },
+
+  async addBudgetPlan(plan: BudgetPlan): Promise<void> {
+    if (plan.isActive) {
+      memoryStorage.budgetPlans.forEach((p) => {
+        p.isActive = false;
+      });
+    }
+    memoryStorage.budgetPlans.unshift({ ...plan, allocations: { ...(plan.allocations || {}) } });
+  },
+
+  async updateBudgetPlan(id: string, updates: Partial<BudgetPlan>): Promise<void> {
+    const idx = memoryStorage.budgetPlans.findIndex((p) => p.id === id);
+    if (idx === -1) return;
+    if (updates.isActive) {
+      memoryStorage.budgetPlans.forEach((p) => {
+        p.isActive = false;
+      });
+    }
+    memoryStorage.budgetPlans[idx] = {
+      ...memoryStorage.budgetPlans[idx],
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+  },
+
+  async deleteBudgetPlan(id: string): Promise<void> {
+    memoryStorage.budgetPlans = memoryStorage.budgetPlans.filter((p) => p.id !== id);
   },
 
   async getTransactions(limit = 100): Promise<Transaction[]> {

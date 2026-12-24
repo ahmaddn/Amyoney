@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAppTheme } from '@/context/theme-context';
@@ -46,171 +47,229 @@ export function StatsTab() {
 
   return (
     <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-      <Animated.View entering={FadeInDown.duration(300).springify()}>
-        <ThemedText style={[styles.screenTitle, { color: colors.text }]}>
-          Statistik Keuangan
-        </ThemedText>
-        <ThemedText style={[styles.subText, { color: colors.textSecondary }]}>
-          Analisis arus kas bersih, rasio tabungan, dan sebaran pengeluaran bulan ini.
-        </ThemedText>
-      </Animated.View>
-
-      {/* 1. Rasio Tabungan & Arus Kas Bersih (Dynamic Hero) */}
-      <Animated.View entering={FadeInDown.delay(100).duration(350).springify()} style={[styles.heroCard, { backgroundColor: colors.heroBg }]}>
-        <ThemedText style={[styles.heroSub, { color: colors.textSecondary }]}>ARUS KAS BERSIH BULAN INI</ThemedText>
-        <ThemedText style={[styles.heroNet, { color: colors.heroText }]}>
-          {netSavings >= 0 ? `+${formatRupiah(netSavings)}` : formatRupiah(netSavings)}
-        </ThemedText>
-
-        <View style={styles.savingsMetricRow}>
-          <View style={styles.savingsTag}>
-            <ThemedText style={[styles.savingsTagLabel, { color: colors.textSecondary }]}>Rasio Tabungan</ThemedText>
-            <ThemedText style={[styles.savingsTagVal, { color: colors.heroAccent }]}>{savingsRate}%</ThemedText>
-          </View>
-          <View style={styles.statusIndicator}>
-            <ThemedText style={[styles.savingsMessage, { color: colors.heroText }]}>
-              {savingsRate >= 20 ? 'Arus kas sehat & produktif' : 'Tingkatkan alokasi tabungan'}
+      {/* 1. Header Langit Pastel Ethereal ala Kippo */}
+      <LinearGradient
+        colors={colors.headerGradient}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.heroHeaderArea}
+      >
+        <View style={styles.responsiveContainer}>
+          <Animated.View entering={FadeInDown.duration(300).springify()}>
+            <ThemedText style={[styles.screenTitle, { color: colors.text }]}>
+              Statistik Keuangan
             </ThemedText>
-          </View>
+            <ThemedText style={[styles.subText, { color: colors.textSecondary }]}>
+              Analisis arus kas bersih, rasio tabungan, dan sebaran pengeluaran bulan ini.
+            </ThemedText>
+          </Animated.View>
+
+          {/* 1. Rasio Tabungan & Arus Kas Bersih (Card Elegan Melayang) */}
+          <Animated.View
+            entering={FadeInDown.delay(100).duration(350).springify()}
+            style={[
+              styles.heroCard,
+              {
+                backgroundColor: colors.backgroundElement,
+                borderColor: colors.border,
+                shadowColor: '#000000',
+              },
+            ]}
+          >
+            <ThemedText style={[styles.heroSub, { color: colors.textSecondary }]}>ARUS KAS BERSIH BULAN INI</ThemedText>
+            <ThemedText style={[styles.heroNet, { color: colors.text }]}>
+              {netSavings >= 0 ? `+${formatRupiah(netSavings)}` : formatRupiah(netSavings)}
+            </ThemedText>
+
+            <View style={styles.savingsMetricRow}>
+              <View style={[styles.savingsTag, { backgroundColor: colors.backgroundSelected }]}>
+                <ThemedText style={[styles.savingsTagLabel, { color: colors.textSecondary }]}>Rasio Tabungan</ThemedText>
+                <ThemedText style={[styles.savingsTagVal, { color: colors.brandAccent }]}>{savingsRate}%</ThemedText>
+              </View>
+              <View style={styles.statusIndicator}>
+                <ThemedText style={[styles.savingsMessage, { color: colors.text }]}>
+                  {savingsRate >= 20 ? 'Arus kas sehat & produktif' : 'Tingkatkan alokasi tabungan'}
+                </ThemedText>
+              </View>
+            </View>
+          </Animated.View>
         </View>
-      </Animated.View>
+      </LinearGradient>
 
-      {/* 2. Ringkasan Pemasukan vs Pengeluaran */}
-      <Animated.View entering={FadeInDown.delay(150).duration(350).springify()} style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-        <ThemedText style={[styles.cardTitle, { color: colors.text }]}>Perbandingan Bulanan</ThemedText>
-        
-        <View style={styles.compareRow}>
-          <View style={styles.compareCol}>
-            <ThemedText style={[styles.compareLabel, { color: colors.textSecondary }]}>Total Pemasukan</ThemedText>
-            <ThemedText style={[styles.incomeVal, { color: colors.income }]}>
-              +{formatRupiah(overview.monthlyIncome)}
+      {/* Konten Bagian Bawah */}
+      <View style={[styles.bodyContentArea, styles.responsiveContainer]}>
+        {/* 2. Ringkasan Pemasukan vs Pengeluaran */}
+        <Animated.View
+          entering={FadeInDown.delay(150).duration(350).springify()}
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.backgroundElement,
+              borderColor: colors.border,
+              shadowColor: '#000000',
+            },
+          ]}
+        >
+          <ThemedText style={[styles.cardTitle, { color: colors.text }]}>Perbandingan Bulanan</ThemedText>
+          
+          <View style={styles.compareRow}>
+            <View style={styles.compareCol}>
+              <ThemedText style={[styles.compareLabel, { color: colors.textSecondary }]}>Total Pemasukan</ThemedText>
+              <ThemedText style={[styles.incomeVal, { color: colors.income }]}>
+                +{formatRupiah(overview.monthlyIncome)}
+              </ThemedText>
+            </View>
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+            <View style={styles.compareCol}>
+              <ThemedText style={[styles.compareLabel, { color: colors.textSecondary }]}>Total Pengeluaran</ThemedText>
+              <ThemedText style={[styles.expenseVal, { color: colors.expense }]}>
+                -{formatRupiah(overview.monthlyExpense)}
+              </ThemedText>
+            </View>
+          </View>
+        </Animated.View>
+
+        {/* 3. Sebaran Pengeluaran per Kategori */}
+        <Animated.View entering={FadeInDown.delay(200).duration(350).springify()}>
+          <View style={styles.sectionHeader}>
+            <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
+              Komposisi Pengeluaran
+            </ThemedText>
+            <ThemedText style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
+              {categorySpending.length} Kategori
             </ThemedText>
           </View>
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <View style={styles.compareCol}>
-            <ThemedText style={[styles.compareLabel, { color: colors.textSecondary }]}>Total Pengeluaran</ThemedText>
-            <ThemedText style={[styles.expenseVal, { color: colors.expense }]}>
-              -{formatRupiah(overview.monthlyExpense)}
-            </ThemedText>
-          </View>
-        </View>
-      </Animated.View>
 
-      {/* 3. Sebaran Pengeluaran per Kategori */}
-      <Animated.View entering={FadeInDown.delay(200).duration(350).springify()}>
-        <View style={styles.sectionHeader}>
-          <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
-            Komposisi Pengeluaran
-          </ThemedText>
-          <ThemedText style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
-            {categorySpending.length} Kategori
-          </ThemedText>
-        </View>
+          {categorySpending.length === 0 ? (
+            <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border, padding: 24, alignItems: 'center' }]}>
+              <ThemedText style={[styles.emptyText, { color: colors.textSecondary }]}>
+                Belum ada mutasi pengeluaran bulan ini untuk dianalisis.
+              </ThemedText>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: colors.backgroundElement,
+                  borderColor: colors.border,
+                  shadowColor: '#000000',
+                },
+              ]}
+            >
+              {categorySpending.map((item, idx) => (
+                <View
+                  key={item.id}
+                  style={[
+                    styles.catItem,
+                    idx < categorySpending.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.catTopRow}>
+                    <ThemedText style={[styles.catName, { color: colors.text }]}>{item.name}</ThemedText>
+                    <View style={styles.catRight}>
+                      <ThemedText style={[styles.catAmount, { color: colors.text }]}>
+                        {formatRupiah(item.amount)}
+                      </ThemedText>
+                      <ThemedText style={[styles.catPercent, { color: colors.textSecondary }]}>
+                        {item.percentage}%
+                      </ThemedText>
+                    </View>
+                  </View>
 
-        {categorySpending.length === 0 ? (
-          <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border, padding: 24, alignItems: 'center' }]}>
-            <ThemedText style={[styles.emptyText, { color: colors.textSecondary }]}>
-              Belum ada mutasi pengeluaran bulan ini untuk dianalisis.
-            </ThemedText>
-          </View>
-        ) : (
-          <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-            {categorySpending.map((item, idx) => (
-              <View
-                key={item.id}
-                style={[
-                  styles.catItem,
-                  idx < categorySpending.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border },
-                ]}
-              >
-                <View style={styles.catTopRow}>
-                  <ThemedText style={[styles.catName, { color: colors.text }]}>{item.name}</ThemedText>
-                  <View style={styles.catRight}>
-                    <ThemedText style={[styles.catAmount, { color: colors.text }]}>
-                      {formatRupiah(item.amount)}
-                    </ThemedText>
-                    <ThemedText style={[styles.catPercent, { color: colors.textSecondary }]}>
-                      {item.percentage}%
-                    </ThemedText>
+                  {/* Progress bar representasi alokasi */}
+                  <View style={[styles.progressBarBg, { backgroundColor: colors.border }]}>
+                    <View
+                      style={[
+                        styles.progressBarFill,
+                        {
+                          width: `${Math.min(100, Math.max(3, item.percentage))}%`,
+                          backgroundColor: item.color || colors.brandPrimary,
+                        },
+                      ]}
+                    />
                   </View>
                 </View>
-
-                {/* Progress bar representasi alokasi */}
-                <View style={[styles.progressBarBg, { backgroundColor: colors.border }]}>
-                  <View
-                    style={[
-                      styles.progressBarFill,
-                      {
-                        width: `${Math.min(100, Math.max(3, item.percentage))}%`,
-                        backgroundColor: item.color || colors.brandPrimary,
-                      },
-                    ]}
-                  />
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </Animated.View>
+              ))}
+            </View>
+          )}
+        </Animated.View>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    padding: Spacing.four,
-    paddingBottom: 40,
+    paddingBottom: 110,
+  },
+  responsiveContainer: {
+    width: '100%',
+    maxWidth: 1040,
+    alignSelf: 'center',
+  },
+  heroHeaderArea: {
+    paddingHorizontal: 22,
+    paddingTop: 18,
+    paddingBottom: 22,
+  },
+  bodyContentArea: {
+    paddingHorizontal: 22,
+    paddingTop: 18,
   },
   screenTitle: {
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '800',
     letterSpacing: -0.6,
   },
   subText: {
     fontSize: 13,
     marginTop: 4,
-    marginBottom: 20,
+    marginBottom: 16,
     lineHeight: 18,
+    fontWeight: '500',
   },
   heroCard: {
-    borderRadius: 20,
-    padding: 22,
-    marginBottom: 20,
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
+    elevation: 3,
   },
   heroSub: {
-    color: '#A2B3AC',
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.6,
   },
   heroNet: {
-    color: '#F7F8F5',
-    fontSize: 30,
+    fontSize: 32,
     fontWeight: '800',
     letterSpacing: -0.8,
-    marginVertical: 10,
+    marginVertical: 6,
     fontVariant: ['tabular-nums'],
   },
   savingsMetricRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 4,
+    borderRadius: 14,
+    padding: 10,
+    marginTop: 6,
   },
   savingsTag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
   },
   savingsTagLabel: {
-    color: '#A2B3AC',
     fontSize: 12,
   },
   savingsTagVal: {
-    color: '#C9F36A',
     fontSize: 16,
     fontWeight: '800',
   },
@@ -218,15 +277,18 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   savingsMessage: {
-    color: '#F7F8F5',
     fontSize: 11,
     fontWeight: '500',
   },
   card: {
-    borderRadius: 16,
+    borderRadius: 22,
     borderWidth: 1,
-    padding: 18,
+    padding: 20,
     marginBottom: 20,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
+    elevation: 3,
   },
   cardTitle: {
     fontSize: 15,

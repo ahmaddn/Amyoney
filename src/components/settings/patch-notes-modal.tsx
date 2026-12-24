@@ -1,9 +1,8 @@
-import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAppTheme } from '@/context/theme-context';
+import { Ionicons } from '@expo/vector-icons';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 export interface PatchNoteItem {
   version: string;
@@ -14,12 +13,216 @@ export interface PatchNoteItem {
 
 export const APP_PATCH_NOTES: PatchNoteItem[] = [
   {
+    version: '1.6.1',
+    date: '24 Desember 2026',
+    title: 'Logo & Splash Screen Dinamis Mengikuti Tema',
+    highlights: [
+      'Logo Preset Resmi: Logo aplikasi di splash screen dan layar masuk kini memakai aset PNG resmi per tema (Emerald Forest, Royal Sapphire, Midnight Obsidian, Nordic Terracotta) sehingga tampil tajam dan lolos bundling Android/iOS.',
+      'Layar Masuk Konsisten: Layar masuk (auth) menggunakan lambang preset yang sama dengan splash screen sesuai tema aktif.',
+      'Transisi Tanpa Kedip: Tema tersimpan dibaca sebelum React render, sehingga tidak ada kedipan warna bawaan saat aplikasi dibuka.',
+      'Persistensi Tema: Preferensi tema tetap tersimpan di AsyncStorage dan diterapkan secara otomatis saat aplikasi dibuka kembali.',
+    ],
+  },
+  {
+    version: '1.6.0',
+    date: '27 November 2026',
+    title: 'Pagu Anggaran Fleksibel Independen, Riwayat & Laporan Selisih',
+    highlights: [
+      'Penyimpanan Permanen & Mandiri: Seluruh data pagu kini tersimpan aman ke database lokal SQLite dan Cloud Firestore. Pengaturan pagu tidak lagi hilang saat berpindah halaman dan setiap periode memiliki data anggaran independen.',
+      'Periode Fleksibel & Nama Anggaran: Pengguna bebas menentukan periode berlakunya anggaran (Bulanan, Rentang Mingguan, atau Rentang Tanggal Kustom) dan memberi nama anggaran (mis. "Anggaran Operasional November", "Anggaran Liburan").',
+      'Urutan Prioritas Kategori: Kategori dengan alokasi pagu selalu dimunculkan di paling atas berdasarkan nominal terbesar. Kategori tanpa pagu tidak memenuhi daftar utama.',
+      'Riwayat Pagu Lengkap: Memantau daftar anggaran yang pernah dibuat dengan indikator status (Aktif, Selesai, Belum Mulai), progress pengeluaran aktual, dan modal rincian detail.',
+      'Laporan Selisih Anggaran Otomatis: Perhitungan selisih real-time antara pagu dan pengeluaran aktual dengan indikator visual Aman (Hijau), Siaga (Kuning), dan Minus/Overbudget (Merah) beserta selisih per kategori.',
+    ],
+  },
+  {
+    version: '1.5.2',
+    date: '26 November 2026',
+    title: 'Splash Tanpa Warna Tema yang Salah',
+    highlights: [
+      'Splash Pembuka Netral: Splash bawaan sistem kini memakai satu warna brand (hijau lambang aplikasi) di semua mode, jadi tidak ada lagi kasus splash gelap muncul padahal aplikasi sedang bertema terang (atau sebaliknya).',
+      'Tanpa Kedipan di Web: Halaman web langsung diwarnai sesuai tema dan warna aksen tersimpan sebelum JavaScript berjalan, lalu splash bertema mengambil alih tanpa pernah menampilkan warna bawaan.',
+      'Logo Ikut Tema: Splash dan layar masuk kini memakai lambang yang sama untuk preset yang Anda pilih, tidak lagi selalu lambang hijau.',
+      'Catatan: Warna splash sistem ditentukan saat aplikasi dibangun dan tidak bisa diubah lewat pembaruan OTA. Perubahan ini berlaku pada build berikutnya; splash bertema tetap tampil tepat setelahnya.',
+    ],
+  },
+  {
+    version: '1.5.1',
+    date: '26 November 2026',
+    title: 'Pilihan Warna Aksen Sejajar di Pengaturan',
+    highlights: [
+      'Dua Kolom Rata: Kartu Emerald Forest, Royal Sapphire, Midnight Obsidian, dan Nordic Terracotta kini berbagi lebar sama besar dua baris dua kolom, jadi tidak ada lagi kartu yang menggantung lebih pendek.',
+      'Nama Warna Tidak Turun Baris: Label dibatasi satu baris; di layar sangat sempit ukuran hurufnya mengecil sedikit agar nama tetap utuh.',
+      'Layar Lebar Tetap Seperti Biasa: Mulai lebar 480px, kartu kembali selebar isinya.',
+    ],
+  },
+  {
+    version: '1.5.0',
+    date: '26 November 2026',
+    title: 'Aksi Cepat Beranda Rapi di Layar Ponsel',
+    highlights: [
+      'Dua Kolom Sejajar: Tombol Pengeluaran, Pemasukan, Transfer, dan Pindai Struk kini berbagi lebar sama besar dalam susunan dua baris dua kolom, jadi tepi kanan tidak lagi bergerigi.',
+      'Label Tetap Terbaca: Setiap label dibatasi satu baris dengan ikon dan teks di tengah tombol, sehingga tidak ada teks yang turun baris saat layar sempit.',
+      'Layar Lebar Tetap Satu Baris: Mulai lebar 560px, keempat tombol kembali menyusun diri dalam satu baris mengikuti lebar isinya.',
+    ],
+  },
+  {
+    version: '1.4.9',
+    date: '26 November 2026',
+    title: 'Splash Screen Mengikuti Tema Terang & Gelap',
+    highlights: [
+      'Splash Native Ikut Mode Sistem: Warna latar splash pembuka kini punya versi terang dan gelap, jadi tidak lagi selalu hijau tua saat ponsel memakai mode terang.',
+      'Logo Lebih Menyatu: Ukuran logo splash disamakan dengan logo di layar pembuka aplikasi, sehingga tidak ada lompatan ukuran saat splash native berganti ke splash bertema.',
+      'Transisi Tanpa Kedip: Splash native baru dilepas setelah layar bertema (warna, logo, dan judul sesuai preset Anda) selesai tergambar, dan warna jendela aplikasi ikut disetel sebelum pergantian.',
+      'Catatan: Warna splash native hanya bisa mengikuti mode terang/gelap sistem pada build baru. Warna preset pilihan Anda (Forest, Sapphire, Obsidian, Terracotta) tetap dipakai penuh oleh splash aplikasi setelahnya.',
+    ],
+  },
+  {
+    version: '1.4.8',
+    date: '26 November 2026',
+    title: 'Formulir Pagu Tidak Tertutup Keyboard',
+    highlights: [
+      'Bottom Sheet Ikut Naik: Saat Anda mengetik nominal di Atur Pagu Kategori atau Atur Target Pagu, formulir bergeser ke atas keyboard, jadi kolom isian dan tombol Simpan tetap terlihat.',
+      'Isi Formulir Tetap Bisa Digulir: Bagian tengah sheet menyesuaikan sisa ruang di layar, sehingga tidak ada kolom yang terpotong saat keyboard terbuka.',
+    ],
+  },
+  {
+    version: '1.4.7',
+    date: '26 November 2026',
+    title: 'Pagu Anggaran Mulai dari Kosong',
+    highlights: [
+      'Tanpa Nominal Bawaan: Target pagu tidak lagi terisi 3 juta saat halaman dibuka. Nilainya mulai dari Rp 0 sampai Anda mengaturnya sendiri.',
+      'Formulir Benar-Benar Kosong: Kolom nominal, persentase, periode, dan tanggal pada Atur Target Pagu serta Atur Pagu Kategori terbuka tanpa isi, jadi tidak ada angka atau tanggal yang terpakai tanpa Anda sadari.',
+      'Tanpa Pagu dari Seeder: Kategori awal tidak lagi membawa jatah anggaran contoh. Kategori tetap tersedia, tetapi pagunya 0 dan hanya berubah setelah Anda menyimpannya.',
+    ],
+  },
+  {
+    version: '1.4.6',
+    date: '26 November 2026',
+    title: 'Versi Aplikasi Ikut Terbarui Otomatis',
+    highlights: [
+      'Nomor Versi Tidak Lagi Ditulis Manual: Versi di menu Pengaturan kini dibaca langsung dari entri Patch Notes terbaru, jadi angkanya selalu sama dengan pembaruan yang sedang terpasang.',
+      'Label Channel Ikut Menyesuaikan: Keterangan di belakang versi (misalnya EAS Preview) diambil dari channel update yang aktif, bukan teks tetap.',
+    ],
+  },
+  {
+    version: '1.4.5',
+    date: '26 November 2026',
+    title: 'Daftar Sumber Dana Lebih Rapi',
+    highlights: [
+      'Satu Dompet Satu Baris: Pilihan dompet / rekening di Atur Target Pagu kini tersusun sebagai daftar baris penuh, bukan chip berselang-seling lebar. Setiap baris menampilkan nama dompet di kiri dan nominalnya sejajar di kanan.',
+      'Lebih Mudah Dibandingkan: Semua baris punya lebar, tinggi, dan jarak yang sama, sehingga saldo tiap dompet bisa dipindai dari atas ke bawah tanpa terpotong.',
+    ],
+  },
+  {
+    version: '1.4.4',
+    date: '26 November 2026',
+    title: 'Chip Sumber Dana Tidak Terpotong Lagi',
+    highlights: [
+      'Baris Chip Rapi di Atur Target Pagu: Pilihan dompet / rekening tidak lagi berderet ke samping sampai terpotong di tepi kanan. Chip kini turun ke baris berikutnya bila tidak muat, jadi nama dompet dan nominalnya selalu terbaca utuh.',
+      'Nama Dompet Panjang Tetap Terbaca: Teks di dalam chip menyesuaikan lebar modal, sehingga nominal tidak terpotong di layar sempit.',
+    ],
+  },
+  {
+    version: '1.4.3',
+    date: '26 November 2026',
+    title: 'Pemilih Tanggal Kalender di Atur Target Pagu',
+    highlights: [
+      'Tanggal Mulai & Selesai Kini Pakai Kalender: Mengganti kolom ketik manual "YYYY-MM-DD" dengan kalender sentuh. Ketuk kolom tanggal, pilih hari di kalender, dan tanggal langsung terisi.',
+      'Format Tanggal Lebih Mudah Dibaca: Tanggal tampil sebagai dd/mm/yyyy dengan ikon kalender di sisi kanan, bukan lagi format database.',
+      'Rentang Selalu Masuk Akal: Bila tanggal mulai dipilih melewati tanggal selesai, tanggal selesai ikut menyesuaikan, dan sebaliknya.',
+    ],
+  },
+  {
+    version: '1.4.2',
+    date: '26 November 2026',
+    title: 'Transisi Menu Tambah Lebih Tenang',
+    highlights: [
+      'Hilangkan Efek Memantul: Panel aksi cepat (Pindai Struk, Transfer Dompet, Pemasukan, Pengeluaran) tidak lagi naik-turun dengan spring. Kini memakai satu gerak singkat 160ms berupa fade dengan geser 10px dan easing quad.',
+      'Animasi Tutup Benar-Benar Jalan: Modal tetap terpasang selama transisi keluar, sehingga menutup menu terasa mulus dan tidak patah lagi.',
+      'Umpan Balik Tekan Lebih Halus: Tombol (+) di tab bar dan tombol (x) pada menu aksi kini mengecil dengan easing 120ms, tidak berubah seketika.',
+    ],
+  },
+  {
+    version: '1.4.1',
+    date: '26 November 2026',
+    title: 'Target Pagu Anggaran Tersimpan Permanen',
+    highlights: [
+      'Perbaikan Target Pagu Kembali ke Default: Mengatasi masalah target pagu bulanan (nominal dan periode) yang kembali ke Rp 3.000.000 saat berpindah halaman. Pengaturan kini disimpan permanen di perangkat sehingga tetap sama ketika membuka kembali halaman Pagu Anggaran.',
+      'Penyimpanan Periode & Dompet Sumber: Pilihan metode periode (hitungan hari atau rentang kalender), tanggal mulai/selesai, serta dompet sumber dana ikut tersimpan bersama target pagu.',
+      'Alokasi Kategori Tetap Akurat: Perhitungan persentase alokasi kategori kini selalu memakai target pagu tersimpan, bukan angka default, sehingga nominal alokasi tidak berubah setelah aplikasi dibuka ulang.',
+    ],
+  },
+  {
+    version: '1.4.0',
+    date: '21 November 2026',
+    title: 'Optimasi Fleksibilitas Tipografi & Penyesuaian Ruang Teks Nominal',
+    highlights: [
+      'Penyesuaian Descender Tipografi Input Transaksi: Mengatasi ekor huruf "p" pada nominal input transaksi (seperti "Rp 7.000") yang terpotong di layar HP Android dengan penambahan lineHeight: 48, includeFontPadding: false, marginVertical seimbang, dan auto-scaling (adjustsFontSizeToFit) agar angka nominal besar maupun kecil tampil sempurna tanpa terpotong.',
+      'Pill Filter Transaksi Horizontal Fleksibel: Menjadikan deretan tombol filter jenis transaksi (Semua, Pengeluaran, Pemasukan, Transfer) dapat digulir horizontal (horizontal ScrollView) dengan padding rapi sehingga tidak lagi terpotong di tepi layar ponsel kecil.',
+      'Pemisahan & Fleksibilitas Baris Ringkasan Pagu: Mengatasi teks nominal yang saling menabrak antara "Dialokasikan Rp..." dan "Aman Rp.../hari" di kartu Target Pagu Bulanan dengan penambahan gap, flexWrap: wrap, flexShrink: 1, serta auto-scaling (adjustsFontSizeToFit) agar angka nominal besar tetap terbaca rapi.',
+      'Penyesuaian Fleksibilitas Nominal Uang: Mengatasi pemotongan teks nominal (seperti pada "Rp" dan angka digit besar) di kartu Batas Aman Belanja dengan penambahan lineHeight yang seimbang, includeFontPadding false, dan auto-scaling (adjustsFontSizeToFit).',
+      'Penyelarasan Spasi Header Beranda: Menjaga jarak vertikal yang proporsional antara label informasi, nominal utama, dan subteks rekomendasi belanja harian.',
+    ],
+  },
+  {
+    version: '1.3.9',
+    date: '9 November 2026',
+    title: 'Harmonisasi Kontras Mode Terang & Rapi Lembut Modal Input Transaksi',
+    highlights: [
+      'Sinkronisasi Warna Tombol (+) Tab Bar: Mengubah warna tombol (+) squircle di tab bar dan menu aksi cepat yang sebelumnya terkunci biru gradien statis menjadi dinamis mengikuti warna preset tema aktif (Emerald Forest hijau, Sapphire biru, Obsidian perak/charcoal, Terracotta oranye).',
+      'Harmonisasi Kontras Mode Terang: Mengganti gradien header biru pekat yang kontras tajam menjadi gradien langit lembut (#E0F2FE -> #F8FAFC) yang menyatu alami dengan kartu putih dan teks gelap berstandar WCAG AAA.',
+      'Optimasi Layout Modal Input Transaksi: Menghilangkan kartu asisten/analisis redundant yang mempersempit layar modal input, menyusun alur pengisian (Dompet -> Jenis -> Nominal -> Kategori -> Catatan -> Keypad) secara teratur dan lapang.',
+      'Proporsi Tipografi Nominal Input: Menyesuaikan ukuran angka nominal menjadi 38px dengan tracking proporsional sehingga tampak seimbang dan tidak lagi menabrak elemen lainnya.',
+    ],
+  },
+  {
+    version: '1.3.8',
+    date: '9 November 2026',
+    title: 'Redesain Kompak Multi-Kolom Web & Pintasan Mandiri Tiap Tab (Kippo Aesthetic)',
+    highlights: [
+      'Toolbar Riwayat Transaksi Ramping: Memangkas 4 tumpukan baris kontrol yang sesak menjadi bilah pencarian terintegrasi dan pil filter ringkas. Tombol mode Harian/Bulanan kini menyatu rapi di baris judul.',
+      'Baris Mutasi Transaksi Bebas Sesak: Menghilangkan pengulangan tanggal redundant pada setiap item dan tombol teks hapus mentah yang memakan ruang vertikal. Baris transaksi kini bersih, lapang, dan berfokus pada nama kategori, catatan/dompet, serta nominal tabular besar.',
+      'Penyempurnaan Squircle (+) Tab Bar: Memperbaiki pembungkus tombol squircle tengah dengan radius presisi dan latar transparan, menghilangkan artefak sudut kotak hitam di web.',
+      'Navigasi Tombol Profil Mulus: Mengetuk tombol profil di beranda kini langsung beralih ke tab Pengaturan utama yang lapang secara mulus tanpa memicu dialog popup terpotong.',
+      'Header Tanggal pada Tab Semua: Mode tampilan "Semua" di Riwayat Transaksi kini selalu dikelompokkan dengan header tanggal yang rapi dan konsisten.',
+      'Eliminasi Teks Berlebih di Pengaturan: Menghapus semua paragraf penjelasan panjang, bullet points tutorial, dan catatan petunjuk yang membuat layar sesak. Tampilan kini bersih, lapang, dan minimalis ala iOS/Kippo.',
+      'Perombakan Total Pagu Anggaran: Mengganti kartu analitis ganda yang padat teks dengan 1 kartu ringkasan target pagu bersih. Kartu kategori belanja kini berdesain squircle 1-tap tanpa tombol ganda kecil yang menumpuk.',
+    ],
+  },
+  {
+    version: '1.3.7',
+    date: '9 November 2026',
+    title: 'Penyempurnaan 1:1 Kippo, Mode Gelap Mewah & Bahasa Indonesia',
+    highlights: [
+      'Penyelarasan Bahasa Indonesia & Copywriting Bersih: Mengembalikan seluruh teks (modal pencatatan, menu aksi cepat, header beranda, tombol aksi) ke Bahasa Indonesia yang lugas dan bersahabat.',
+      'Perombakan Total Mode Gelap (Deep Midnight & Ambient Aurora): Mengganti warna gelap muram dan garis border tebal lama menjadi velvety deep space dengan frosted glass hairline border, kartu mengambang halus, teks putih berdefinisi tajam, dan gradien aurora yang mewah.',
+      'Menu Aksi Cepat Fungsional & Shortcut Pindai Struk: Menggantikan tombol non-fungsional dengan tombol "Pindai Struk" langsung ke kamera OCR serta aksi transfer dompet, pemasukan, pengeluaran, dan tambah kategori.',
+      'Penyederhanaan Layout Beranda (Bebas Sesak): Menghilangkan penumpukan tombol fitur yang ramai di beranda, menjaga estetika lapang Kippo dengan Batas Aman Belanja, Saldo Keseluruhan, Kategori Anggaran, dan Aktivitas Terkini terbuka.',
+      'Pemisahan Fitur Bersih per Halaman: Setiap halaman (Pagu, Transaksi, Tabungan & Hutang, Statistik, Pengaturan) berdiri mandiri dengan pintasan aksi yang relevan pada modulnya masing-masing.',
+      'Perbaikan Syntax Splash Screen Web: Memperbaiki kendala syntax pada overlay splash web sehingga kompilasi dan render berjalan mulus.',
+    ],
+  },
+  {
+    version: '1.3.6',
+    date: '9 November 2026',
+    title: 'Redesain Antarmuka Bersih & Lapang (Kippo UI Experience)',
+    highlights: [
+      'Desain Visual Bersih & Ringan (Inspirasi Kippo): Seluruh antarmuka dirombak agar tidak sesak, dengan spasi lega, tipografi besar elegan, dan kartu saldo mengambang yang modern.',
+      'Nominal Safe to Spend Menonjol: Indikator batas belanja aman harian kini tampil bersih di bagian atas layar dengan micro-copy pintar.',
+      'Kategori Anggaran Horizontal (Carousel Cards): Slider kartu mini anggaran interaktif menggantikan tampilan daftar vertikal yang padat.',
+      'Navigasi Minimalis Ramping & Speed Dial (+): Bottom bar mengadopsi ikon-ikon ramping persis Kippo dengan tombol (+) squircle yang memunculkan menu aksi melayang (Catat Pengeluaran, Pemasukan, Transfer, dan Kategori).',
+      'Harmonisasi Palet Warna Tema & Splash Screen: Warna latar dan splash screen kini bersih, terang, dan lapang di mode terang/gelap pada seluruh 4 preset tema (Emerald Forest, Royal Sapphire, Midnight Obsidian, Nordic Terracotta).',
+    ],
+  },
+  {
     version: '1.3.5',
     date: '4 November 2026',
     title: 'Persistensi Sesi Login Mobile & Dialog Pemilihan Akun Google',
     highlights: [
       'Penyimpanan Sesi Login Permanen di Mobile: Memperbaiki adapter persistensi Firebase Auth dengan implementasi custom AsyncStorage Persistence khusus Android/iOS. Sesi login Anda kini tidak akan ter-logout otomatis saat aplikasi ditutup atau dimatikan.',
       'Dialog Pemilihan Akun Google: Menambahkan parameter pemilihan akun (select_account) pada alur Google Sign-In, sehingga Anda dapat langsung memilih akun Google yang tersimpan di perangkat tanpa diminta mengetik email dan password secara manual.',
+      'Perbaikan Login Google di Web: Mengatasi error auth/argument-error saat login via popup di browser web lokal dengan menyertakan resolver popup bawaan Firebase.',
     ],
   },
   {

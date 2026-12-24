@@ -1,6 +1,15 @@
+import { useAuth } from '@/context/auth-context';
+import { useAppTheme } from '@/context/theme-context';
+import { audioService } from '@/services/audio-service';
+import { hapticService } from '@/services/haptic-service';
+import { receiptScannerService } from '@/services/receipt-scanner-service';
+import { Category, TransactionType, Wallet } from '@/types/money';
+import { formatRupiah } from '@/utils/format';
+import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,19 +17,13 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { CategoryPickerModal } from './category-picker-modal';
-import { audioService } from '@/services/audio-service';
-import { hapticService } from '@/services/haptic-service';
-import { receiptScannerService } from '@/services/receipt-scanner-service';
-import { useAuth } from '@/context/auth-context';
-import { useAppTheme } from '@/context/theme-context';
-import { Category, TransactionType, Wallet } from '@/types/money';
-import { formatDateIndo, formatRupiah } from '@/utils/format';
 import { ThemedText } from '../themed-text';
+import { CategoryPickerModal } from './category-picker-modal';
 
 interface AddTransactionModalProps {
   visible: boolean;
+  initialType?: TransactionType;
+  autoScan?: boolean;
   wallets: Wallet[];
   categories: Category[];
   onClose: () => void;
@@ -39,6 +42,8 @@ interface AddTransactionModalProps {
 
 export function AddTransactionModal({
   visible,
+  initialType = 'expense',
+  autoScan = false,
   wallets,
   categories,
   onClose,
@@ -50,7 +55,7 @@ export function AddTransactionModal({
   const insets = useSafeAreaInsets();
   const { user, isGuest } = useAuth();
 
-  const [type, setType] = useState<TransactionType>('expense');
+  const [type, setType] = useState<TransactionType>(initialType);
   const [amountStr, setAmountStr] = useState('');
   const [note, setNote] = useState('');
   const [walletId, setWalletId] = useState<string>('');
@@ -62,6 +67,16 @@ export function AddTransactionModal({
   const [isWalletPickerOpen, setIsWalletPickerOpen] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+
+  // Auto scan jika dipicu dari aksi pindai struk
+  useEffect(() => {
+    if (visible && autoScan) {
+      const timer = setTimeout(() => {
+        handleScanReceipt(true);
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+  }, [visible, autoScan]);
 
   // Inisialisasi walletId & categoryId secara dinamis
   useEffect(() => {
@@ -210,21 +225,20 @@ export function AddTransactionModal({
             },
           ]}
         >
-          {/* 1. HEADER ATAS (Batalkan | Tambahkan | Currency) */}
+          {/* 1. HEADER ATAS ALA KIPPO (Back / Close | Add Activity) */}
           <View style={styles.topHeaderBar}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Batalkan"
+              accessibilityLabel="Tutup"
               onPress={onClose}
+              style={[styles.closeCircleBtn, { backgroundColor: colors.backgroundSelected }]}
               hitSlop={12}
             >
-              <ThemedText style={[styles.cancelHeaderBtn, { color: colors.textSecondary }]}>
-                Batalkan
-              </ThemedText>
+              <Ionicons name="close" size={20} color={colors.text} />
             </Pressable>
 
             <ThemedText style={[styles.headerTitleText, { color: colors.text }]}>
-              Tambahkan
+              {type === 'expense' ? 'Catat Pengeluaran' : type === 'income' ? 'Catat Pemasukan' : 'Transfer Dompet'}
             </ThemedText>
 
             <View style={[styles.currencyPill, { backgroundColor: colors.backgroundSelected }]}>
@@ -234,314 +248,315 @@ export function AddTransactionModal({
             </View>
           </View>
 
-          {/* 2. TAB SELECTOR TIPE (Pengeluaran | Pemasukan | Transfer) */}
-          <View style={[styles.segmentedWrapper, { backgroundColor: colors.backgroundSelected }]}>
-            {(['expense', 'income', 'transfer'] as TransactionType[]).map((t) => {
-              const isSelected = type === t;
-              const label =
-                t === 'expense' ? 'Pengeluaran' : t === 'income' ? 'Pemasukan' : 'Transfer';
-              return (
-                <Pressable
-                  key={t}
-                  style={[
-                    styles.segmentBtn,
-                    isSelected && {
-                      backgroundColor: colors.backgroundElement,
-                      shadowColor: '#000',
-                      shadowOffset: { width: 0, height: 1 },
-                      shadowOpacity: 0.08,
-                      shadowRadius: 2,
-                      elevation: 2,
-                    },
-                  ]}
-                  onPress={() => {
-                    setType(t);
-                    setErrorMessage('');
-                  }}
-                >
-                  <ThemedText
-                    style={[
-                      styles.segmentBtnText,
-                      {
-                        color: isSelected ? colors.text : colors.textSecondary,
-                        fontWeight: isSelected ? '700' : '500',
-                      },
-                    ]}
-                  >
-                    {label}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {/* 3. GRID IKON KATEGORI 4-KOLOM (SCROLLABLE) */}
-          {type !== 'transfer' ? (
-            <ScrollView
-              style={styles.categoryScrollArea}
-              contentContainerStyle={styles.categoryGridContent}
-              showsVerticalScrollIndicator={false}
-            >
-              {filteredCategories.map((c) => {
-                const isSelected = (categoryId || filteredCategories[0]?.id) === c.id;
-                const iconName = c.icon || (type === 'expense' ? 'cart-outline' : 'cash-outline');
-                return (
-                  <Pressable
-                    key={c.id}
-                    style={styles.catGridCard}
-                    onPress={() => setCategoryId(c.id)}
-                  >
-                    <View
-                      style={[
-                        styles.catCircleIcon,
-                        {
-                          backgroundColor: isSelected ? (c.color || colors.brandPrimary) : colors.backgroundSelected,
-                          borderColor: isSelected ? (c.color || colors.brandPrimary) : colors.border,
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name={iconName as any}
-                        size={22}
-                        color={isSelected ? '#FFFFFF' : (c.color || colors.text)}
-                      />
-                    </View>
-                    <ThemedText
-                      style={[
-                        styles.catNameLabel,
-                        {
-                          color: isSelected ? colors.text : colors.textSecondary,
-                          fontWeight: isSelected ? '700' : '500',
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {c.name}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-
-              {/* Slot Terakhir: Kelola Kategori / Tambah + */}
-              <Pressable
-                style={styles.catGridCard}
-                onPress={() => setIsCategoryPickerOpen(true)}
-              >
-                <View
-                  style={[
-                    styles.catCircleIcon,
-                    {
-                      backgroundColor: colors.backgroundSelected,
-                      borderColor: colors.border,
-                      borderStyle: 'dashed',
-                    },
-                  ]}
-                >
-                  <Ionicons name="add" size={22} color={colors.textSecondary} />
-                </View>
-                <ThemedText
-                  style={[styles.catNameLabel, { color: colors.textSecondary, fontWeight: '600' }]}
-                  numberOfLines={1}
-                >
-                  Pengaturan
-                </ThemedText>
-              </Pressable>
-            </ScrollView>
-          ) : (
-            /* Mode Transfer: Pemilih Dompet Asal & Tujuan */
-            <View style={styles.transferArea}>
-              <View style={[styles.transferCard, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
-                <View style={styles.transferRow}>
-                  <ThemedText style={[styles.transferLabel, { color: colors.textSecondary }]}>Dari:</ThemedText>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1, marginLeft: 8 }}>
-                    {wallets.map((w) => (
-                      <Pressable
-                        key={w.id}
-                        style={[
-                          styles.transferWalletChip,
-                          {
-                            backgroundColor: walletId === w.id ? colors.brandPrimary : colors.backgroundElement,
-                            borderColor: walletId === w.id ? colors.brandPrimary : colors.border,
-                          },
-                        ]}
-                        onPress={() => setWalletId(w.id)}
-                      >
-                        <ThemedText style={[styles.transferWalletText, { color: walletId === w.id ? '#FFFFFF' : colors.text }]}>
-                          {w.name}
-                        </ThemedText>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </View>
-
-                <View style={[styles.transferRow, { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }]}>
-                  <ThemedText style={[styles.transferLabel, { color: colors.textSecondary }]}>Ke:</ThemedText>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1, marginLeft: 8 }}>
-                    {wallets.map((w) => (
-                      <Pressable
-                        key={w.id}
-                        style={[
-                          styles.transferWalletChip,
-                          {
-                            backgroundColor: toWalletId === w.id ? colors.brandPrimary : colors.backgroundElement,
-                            borderColor: toWalletId === w.id ? colors.brandPrimary : colors.border,
-                          },
-                        ]}
-                        onPress={() => setToWalletId(w.id)}
-                      >
-                        <ThemedText style={[styles.transferWalletText, { color: toWalletId === w.id ? '#FFFFFF' : colors.text }]}>
-                          {w.name}
-                        </ThemedText>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </View>
-              </View>
-            </View>
-          )}
-
-          {/* 4. BARIS NOMINAL & DOMPET AKTIF */}
-          <View style={[styles.amountDisplayRow, { borderTopColor: colors.border, backgroundColor: colors.backgroundElement }]}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollableFormContent}>
+            {/* 2. CARD SUMBER DARI DOMPET PERSIS FOTO KIPPO */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Pilih Dompet"
-              style={[styles.walletSelectorBadge, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}
+              accessibilityLabel="Ganti Dompet Sumber"
+              style={[
+                styles.sourceWalletCard,
+                {
+                  backgroundColor: colors.backgroundSelected,
+                  borderColor: colors.border,
+                },
+              ]}
               onPress={() => setIsWalletPickerOpen(true)}
             >
-              <Ionicons name="wallet-outline" size={16} color={colors.brandPrimary} />
-              <ThemedText style={[styles.walletSelectorName, { color: colors.text }]} numberOfLines={1}>
-                {activeWallet?.name || 'Pilih Dompet'}
-              </ThemedText>
-              <Ionicons name="chevron-down" size={12} color={colors.textSecondary} />
+              <View style={styles.sourceWalletLeft}>
+                <ThemedText style={[styles.fromLabel, { color: colors.textSecondary }]}>
+                  {type === 'income' ? 'masuk ke ' : 'dari '}<ThemedText style={{ color: colors.text, fontWeight: '700' }}>{activeWallet?.name || 'Dompet'}</ThemedText>
+                </ThemedText>
+                <ThemedText style={[styles.sourceWalletBalance, { color: colors.text }]}>
+                  {formatRupiah(activeWallet?.balance || 0, currency)}
+                </ThemedText>
+              </View>
+
+              <View style={styles.sourceWalletRight}>
+                {/* Aksen Kartu Mini & Dropdown Chevron */}
+                <View style={[styles.miniCardShape, { backgroundColor: activeWallet?.color || colors.brandPrimary }]}>
+                  <Ionicons name="card-outline" size={16} color="#FFFFFF" />
+                </View>
+                <Ionicons name="chevron-down" size={14} color={colors.textSecondary} />
+              </View>
             </Pressable>
 
-            <View style={styles.amountDisplayCol}>
+            {/* 3. TYPE SWITCHER SEGMENTED PILLS PERSIS KIPPO */}
+            <View style={styles.typeSwitcherRow}>
+              <ThemedText style={[styles.typeLabel, { color: colors.textSecondary }]}>Jenis</ThemedText>
+              <View style={[styles.typeSegmentedContainer, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                {(['expense', 'income', 'transfer'] as TransactionType[]).map((t) => {
+                  const isSelected = type === t;
+                  const label = t === 'expense' ? 'Pengeluaran' : t === 'income' ? 'Pemasukan' : 'Transfer';
+                  const activeBg = t === 'expense' ? colors.expense : t === 'income' ? colors.income : colors.brandAccent;
+                  return (
+                    <Pressable
+                      key={t}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Pilih Jenis ${label}`}
+                      style={[
+                        styles.typeSegmentedBtn,
+                        isSelected && { backgroundColor: activeBg },
+                      ]}
+                      onPress={() => setType(t)}
+                    >
+                      <ThemedText
+                        style={[
+                          styles.typeSegmentedText,
+                          { color: isSelected ? '#FFFFFF' : colors.textSecondary },
+                          isSelected && { fontWeight: '700' },
+                        ]}
+                      >
+                        {label}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* 4. AREA NOMINAL TERPUSAT & RAPI */}
+            <View style={styles.heroAmountArea}>
+              <ThemedText style={[styles.amountLabelText, { color: colors.textSecondary }]}>
+                Nominal
+              </ThemedText>
               <ThemedText
                 style={[
-                  styles.amountNumberText,
-                  { color: amountStr ? (type === 'expense' ? colors.expense : colors.income) : colors.textSecondary },
+                  styles.heroAmountValue,
+                  { color: amountStr ? (type === 'expense' ? colors.expense : colors.income) : colors.text },
                 ]}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.65}
               >
                 {formattedDisplayAmount}
               </ThemedText>
+              <ThemedText style={[styles.currentBalanceSub, { color: colors.textSecondary }]}>
+                Saldo {activeWallet?.name || 'Dompet'}: {formatRupiah(activeWallet?.balance || 0, currency)}
+              </ThemedText>
             </View>
-          </View>
 
-          {/* 5. BARIS CATATAN + SHORTCUT KAMERA STRUK */}
-          <View style={[styles.noteInputRow, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
-            <Ionicons name="pencil-outline" size={15} color={colors.textSecondary} style={{ marginRight: 6 }} />
-            <TextInput
-              style={[styles.noteInputField, { color: colors.text }]}
-              placeholder="Catatan : Masukkan catatan..."
-              placeholderTextColor={colors.textSecondary}
-              value={note}
-              onChangeText={setNote}
-            />
+            {/* 5. PILIHAN KATEGORI HORIZONTAL (Expense & Income) */}
+            {type !== 'transfer' ? (
+              <View style={styles.categoryHorizontalSection}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryHorizontalScroll}>
+                  {filteredCategories.map((c) => {
+                    const isSelected = (categoryId || filteredCategories[0]?.id) === c.id;
+                    const iconName = c.icon || (type === 'expense' ? 'cart-outline' : 'cash-outline');
+                    return (
+                      <Pressable
+                        key={c.id}
+                        style={[
+                          styles.catPillChip,
+                          {
+                            backgroundColor: isSelected ? (c.color || colors.brandPrimary) : colors.backgroundSelected,
+                            borderColor: isSelected ? (c.color || colors.brandPrimary) : colors.border,
+                          },
+                        ]}
+                        onPress={() => setCategoryId(c.id)}
+                      >
+                        <Ionicons
+                          name={iconName as any}
+                          size={14}
+                          color={isSelected ? '#FFFFFF' : (c.color || colors.text)}
+                        />
+                        <ThemedText
+                          style={[
+                            styles.catPillText,
+                            { color: isSelected ? '#FFFFFF' : colors.text },
+                          ]}
+                        >
+                          {c.name}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
 
-            {/* Tombol Kamera Struk OCR */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Pindai Struk"
-              onPress={() => handleScanReceipt(true)}
-              style={styles.cameraIconBtn}
-              hitSlop={8}
-            >
-              <Ionicons
-                name="camera-outline"
-                size={19}
-                color={isScanning ? colors.brandPrimary : colors.textSecondary}
+                  <Pressable
+                    style={[styles.catPillChip, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}
+                    onPress={() => setIsCategoryPickerOpen(true)}
+                  >
+                    <Ionicons name="add" size={15} color={colors.textSecondary} />
+                    <ThemedText style={[styles.catPillText, { color: colors.textSecondary }]}>
+                      Tambah +
+                    </ThemedText>
+                  </Pressable>
+                </ScrollView>
+              </View>
+            ) : (
+              /* Mode Transfer: Pemilih Dompet Asal & Tujuan */
+              <View style={styles.transferArea}>
+                <View style={[styles.transferCard, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                  <View style={styles.transferRow}>
+                    <ThemedText style={[styles.transferLabel, { color: colors.textSecondary }]}>Dari:</ThemedText>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1, marginLeft: 8 }}>
+                      {wallets.map((w) => (
+                        <Pressable
+                          key={w.id}
+                          style={[
+                            styles.transferWalletChip,
+                            {
+                              backgroundColor: walletId === w.id ? colors.brandPrimary : colors.backgroundElement,
+                              borderColor: walletId === w.id ? colors.brandPrimary : colors.border,
+                            },
+                          ]}
+                          onPress={() => setWalletId(w.id)}
+                        >
+                          <ThemedText style={[styles.transferWalletText, { color: walletId === w.id ? '#FFFFFF' : colors.text }]}>
+                            {w.name}
+                          </ThemedText>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+
+                  <View style={[styles.transferRow, { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }]}>
+                    <ThemedText style={[styles.transferLabel, { color: colors.textSecondary }]}>Ke:</ThemedText>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1, marginLeft: 8 }}>
+                      {wallets.map((w) => (
+                        <Pressable
+                          key={w.id}
+                          style={[
+                            styles.transferWalletChip,
+                            {
+                              backgroundColor: toWalletId === w.id ? colors.brandPrimary : colors.backgroundElement,
+                              borderColor: toWalletId === w.id ? colors.brandPrimary : colors.border,
+                            },
+                          ]}
+                          onPress={() => setToWalletId(w.id)}
+                        >
+                          <ThemedText style={[styles.transferWalletText, { color: toWalletId === w.id ? '#FFFFFF' : colors.text }]}>
+                            {w.name}
+                          </ThemedText>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* 6. INPUT CATATAN DILENGKAPI SHORTCUT SCAN STRUK */}
+            <View style={[styles.noteInputRow, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+              <Ionicons name="pencil-outline" size={15} color={colors.textSecondary} style={{ marginRight: 8 }} />
+              <TextInput
+                style={[styles.noteInputField, { color: colors.text }]}
+                placeholder="Catatan transaksi ini..."
+                placeholderTextColor={colors.textSecondary}
+                value={note}
+                onChangeText={setNote}
               />
-            </Pressable>
-          </View>
-
-          {errorMessage ? (
-            <ThemedText style={[styles.errorMsgText, { color: colors.expense }]}>
-              {errorMessage}
-            </ThemedText>
-          ) : null}
-
-          {/* 6. KEYPAD ANGKA TERINTEGRASI (BUILT-IN NUMERIC KEYPAD) */}
-          <View style={styles.keypadGrid}>
-            {/* Baris 1: 7, 8, 9, Hari ini / Tanggal */}
-            <View style={styles.keypadRow}>
-              {['7', '8', '9'].map((k) => (
-                <Pressable
-                  key={k}
-                  style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
-                  onPress={() => handleKeypadPress(k)}
-                >
-                  <ThemedText style={[styles.keyText, { color: colors.text }]}>{k}</ThemedText>
-                </Pressable>
-              ))}
-              <Pressable
-                style={[styles.keypadKey, styles.keypadDateKey, { backgroundColor: colors.backgroundSelected }]}
-                onPress={() => setIsDatePickerOpen(true)}
-              >
-                <Ionicons name="calendar-outline" size={14} color={colors.brandPrimary} style={{ marginRight: 3 }} />
-                <ThemedText style={[styles.keyDateText, { color: colors.brandPrimary }]} numberOfLines={1}>
-                  {isToday ? 'Hari ini' : selectedDate.slice(5)}
-                </ThemedText>
-              </Pressable>
-            </View>
-
-            {/* Baris 2: 4, 5, 6, + (atau opsional) */}
-            <View style={styles.keypadRow}>
-              {['4', '5', '6'].map((k) => (
-                <Pressable
-                  key={k}
-                  style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
-                  onPress={() => handleKeypadPress(k)}
-                >
-                  <ThemedText style={[styles.keyText, { color: colors.text }]}>{k}</ThemedText>
-                </Pressable>
-              ))}
-              <Pressable
-                style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
-                onPress={() => handleKeypadPress('DEL')}
-              >
-                <Ionicons name="backspace-outline" size={20} color={colors.text} />
-              </Pressable>
-            </View>
-
-            {/* Baris 3: 1, 2, 3, 000 */}
-            <View style={styles.keypadRow}>
-              {['1', '2', '3'].map((k) => (
-                <Pressable
-                  key={k}
-                  style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
-                  onPress={() => handleKeypadPress(k)}
-                >
-                  <ThemedText style={[styles.keyText, { color: colors.text }]}>{k}</ThemedText>
-                </Pressable>
-              ))}
-              <Pressable
-                style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
-                onPress={() => handleKeypadPress('000')}
-              >
-                <ThemedText style={[styles.keyText, { color: colors.text, fontSize: 16 }]}>000</ThemedText>
-              </Pressable>
-            </View>
-
-            {/* Baris 4: 0, DEL, dan Simpan (✓) */}
-            <View style={styles.keypadRow}>
-              <Pressable
-                style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected, flex: 2 }]}
-                onPress={() => handleKeypadPress('0')}
-              >
-                <ThemedText style={[styles.keyText, { color: colors.text }]}>0</ThemedText>
-              </Pressable>
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Simpan Transaksi"
-                style={[styles.keypadSubmitKey, { backgroundColor: colors.brandPrimary, flex: 2 }]}
-                onPress={handleSave}
+                accessibilityLabel="Pindai Struk Foto"
+                onPress={() => handleScanReceipt(true)}
+                style={styles.cameraIconBtn}
+                hitSlop={8}
               >
-                <Ionicons name="checkmark" size={24} color="#FFFFFF" />
+                <Ionicons
+                  name="camera-outline"
+                  size={19}
+                  color={isScanning ? colors.brandPrimary : colors.textSecondary}
+                />
               </Pressable>
             </View>
-          </View>
+
+            {errorMessage ? (
+              <ThemedText style={[styles.errorMsgText, { color: colors.expense }]}>
+                {errorMessage}
+              </ThemedText>
+            ) : null}
+
+            {/* 8. KEYPAD ANGKA INTEGRASI */}
+            <View style={styles.keypadGrid}>
+              <View style={styles.keypadRow}>
+                {['7', '8', '9'].map((k) => (
+                  <Pressable
+                    key={k}
+                    style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
+                    onPress={() => handleKeypadPress(k)}
+                  >
+                    <ThemedText style={[styles.keyText, { color: colors.text }]}>{k}</ThemedText>
+                  </Pressable>
+                ))}
+                <Pressable
+                  style={[styles.keypadKey, styles.keypadDateKey, { backgroundColor: colors.backgroundSelected }]}
+                  onPress={() => setIsDatePickerOpen(true)}
+                >
+                  <Ionicons name="calendar-outline" size={14} color={colors.brandPrimary} style={{ marginRight: 3 }} />
+                  <ThemedText style={[styles.keyDateText, { color: colors.brandPrimary }]} numberOfLines={1}>
+                    {isToday ? 'Hari ini' : selectedDate.slice(5)}
+                  </ThemedText>
+                </Pressable>
+              </View>
+
+              <View style={styles.keypadRow}>
+                {['4', '5', '6'].map((k) => (
+                  <Pressable
+                    key={k}
+                    style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
+                    onPress={() => handleKeypadPress(k)}
+                  >
+                    <ThemedText style={[styles.keyText, { color: colors.text }]}>{k}</ThemedText>
+                  </Pressable>
+                ))}
+                <Pressable
+                  style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
+                  onPress={() => handleKeypadPress('DEL')}
+                >
+                  <Ionicons name="backspace-outline" size={20} color={colors.text} />
+                </Pressable>
+              </View>
+
+              <View style={styles.keypadRow}>
+                {['1', '2', '3'].map((k) => (
+                  <Pressable
+                    key={k}
+                    style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
+                    onPress={() => handleKeypadPress(k)}
+                  >
+                    <ThemedText style={[styles.keyText, { color: colors.text }]}>{k}</ThemedText>
+                  </Pressable>
+                ))}
+                <Pressable
+                  style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected }]}
+                  onPress={() => handleKeypadPress('000')}
+                >
+                  <ThemedText style={[styles.keyText, { color: colors.text, fontSize: 16 }]}>000</ThemedText>
+                </Pressable>
+              </View>
+
+              <View style={styles.keypadRow}>
+                {['0'].map((k) => (
+                  <Pressable
+                    key={k}
+                    style={[styles.keypadKey, { backgroundColor: colors.backgroundSelected, flex: 1 }]}
+                    onPress={() => handleKeypadPress(k)}
+                  >
+                    <ThemedText style={[styles.keyText, { color: colors.text }]}>{k}</ThemedText>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            {/* 9. TOMBOL UTAMA LEBAR "SIMPAN TRANSAKSI" PERSIS KIPPO */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Tambahkan Aktivitas Transaksi"
+              style={[
+                styles.addSubmitPillBtn,
+                {
+                  backgroundColor: type === 'expense' ? colors.expense : type === 'income' ? colors.income : colors.brandAccent,
+                  shadowColor: type === 'expense' ? colors.expense : type === 'income' ? colors.income : colors.brandAccent,
+                },
+              ]}
+              onPress={handleSave}
+            >
+              <ThemedText style={styles.addSubmitPillText}>
+                {type === 'expense' ? 'Simpan Pengeluaran' : type === 'income' ? 'Simpan Pemasukan' : 'Kirim Transfer'}
+              </ThemedText>
+            </Pressable>
+          </ScrollView>
         </View>
       </View>
 
@@ -644,99 +659,164 @@ const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-  },
-  backdropPressable: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
+  backdropPressable: {
+    ...StyleSheet.absoluteFill,
+  },
   containerSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? 480 : undefined,
+    alignSelf: 'center',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     maxHeight: '92%',
-    paddingTop: 14,
+    paddingTop: 16,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: 'rgba(0, 0, 0, 0.08)',
   },
   topHeaderBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 20,
-    marginBottom: 12,
+    marginBottom: 16,
   },
-  cancelHeaderBtn: {
-    fontSize: 14,
-    fontWeight: '600',
+  closeCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitleText: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '800',
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
   currencyPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
   },
   currencyPillText: {
     fontSize: 12,
     fontWeight: '700',
   },
-  segmentedWrapper: {
+  scrollableFormContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+  },
+  sourceWalletCard: {
     flexDirection: 'row',
-    borderRadius: 12,
-    marginHorizontal: 20,
-    padding: 3,
-    marginBottom: 14,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 8,
+    justifyContent: 'space-between',
     alignItems: 'center',
-    borderRadius: 9,
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 16,
   },
-  segmentBtnText: {
+  sourceWalletLeft: {
+    gap: 4,
+  },
+  fromLabel: {
     fontSize: 13,
+    fontWeight: '500',
   },
-  categoryScrollArea: {
-    maxHeight: 185,
-    marginHorizontal: 14,
-    marginBottom: 10,
+  sourceWalletBalance: {
+    fontSize: 18,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.3,
   },
-  categoryGridContent: {
+  sourceWalletRight: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingBottom: 6,
-  },
-  catGridCard: {
-    width: '25%',
     alignItems: 'center',
-    marginBottom: 14,
+    gap: 8,
   },
-  catCircleIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  miniCardShape: {
+    width: 32,
+    height: 22,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  typeSwitcherRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 18,
+  },
+  typeLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  typeSegmentedContainer: {
+    flexDirection: 'row',
+    borderRadius: 16,
     borderWidth: 1,
+    padding: 3,
+    gap: 4,
+  },
+  typeSegmentedBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+  },
+  typeSegmentedText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  heroAmountArea: {
+    alignItems: 'center',
+    marginVertical: 14,
+  },
+  amountLabelText: {
+    fontSize: 12,
+    fontWeight: '600',
     marginBottom: 4,
   },
-  catNameLabel: {
-    fontSize: 11,
-    textAlign: 'center',
-    paddingHorizontal: 2,
+  heroAmountValue: {
+    fontSize: 38,
+    lineHeight: 48,
+    fontWeight: '800',
+    letterSpacing: -1,
+    marginVertical: 4,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
+  },
+  currentBalanceSub: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  categoryHorizontalSection: {
+    marginVertical: 10,
+  },
+  categoryHorizontalScroll: {
+    flexDirection: 'row',
+  },
+  catPillChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginRight: 8,
+  },
+  catPillText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   transferArea: {
-    height: 185,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
+    marginVertical: 12,
   },
   transferCard: {
     padding: 14,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
   },
   transferRow: {
@@ -751,7 +831,7 @@ const styles = StyleSheet.create({
   transferWalletChip: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 12,
     borderWidth: 1,
     marginRight: 8,
   },
@@ -759,47 +839,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  amountDisplayRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-  },
-  walletSelectorBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    gap: 6,
-    maxWidth: 150,
-  },
-  walletSelectorName: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  amountDisplayCol: {
-    flex: 1,
-    alignItems: 'flex-end',
-  },
-  amountNumberText: {
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    fontVariant: ['tabular-nums'],
-  },
   noteInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: 20,
-    paddingHorizontal: 12,
-    height: 42,
-    borderRadius: 10,
+    paddingHorizontal: 14,
+    height: 46,
+    borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 10,
+    marginVertical: 10,
   },
   noteInputField: {
     flex: 1,
@@ -816,18 +863,18 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   keypadGrid: {
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-    gap: 6,
+    gap: 8,
+    marginTop: 8,
+    marginBottom: 16,
   },
   keypadRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
   },
   keypadKey: {
     flex: 1,
     height: 48,
-    borderRadius: 10,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -843,11 +890,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
-  keypadSubmitKey: {
-    height: 48,
-    borderRadius: 10,
+  addSubmitPillBtn: {
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 6,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  addSubmitPillText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
   },
   pickerDialog: {
     width: '85%',

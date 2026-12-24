@@ -1,11 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import {
-  initializeAuth,
-  getAuth,
-  Auth,
-  browserLocalPersistence,
-  indexedDBLocalPersistence,
-} from 'firebase/auth';
+import { initializeAuth, getAuth, Auth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
@@ -65,9 +59,10 @@ try {
       persistence: createReactNativePersistence(ReactNativeAsyncStorage) as any,
     });
   } else {
-    authInstance = initializeAuth(app, {
-      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
-    });
+    // Di Web, gunakan getAuth(app) bawaan yang secara otomatis menyertakan
+    // browserPopupRedirectResolver dan persistensi [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence]
+    // untuk mendukung signInWithPopup tanpa auth/argument-error
+    authInstance = getAuth(app);
   }
 } catch {
   authInstance = getAuth(app);

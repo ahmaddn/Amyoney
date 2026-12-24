@@ -68,27 +68,12 @@ export function TransactionItem({
             {categoryTitle}
           </ThemedText>
 
-          {/* Baris 2: Catatan / Deskripsi jika ada */}
-          {hasNote && (
-            <ThemedText
-              style={[styles.noteText, { color: colors.textSecondary }]}
-              numberOfLines={2}
-            >
-              {noteText}
-            </ThemedText>
-          )}
-
-          {/* Baris 3: Tanggal & Nama Dompet */}
-          <View style={styles.metaRow}>
-            <ThemedText style={[styles.metaText, { color: colors.textSecondary }]}>
-              {formatDateIndo(transaction.date)}
-            </ThemedText>
-            {wallet && (
-              <ThemedText style={[styles.metaText, { color: colors.textSecondary }]}>
-                · {wallet.name}
-              </ThemedText>
-            )}
-          </View>
+          {/* Baris 2: Subtitle Ringkas (Catatan / Nama Dompet) */}
+          <ThemedText style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
+            {hasNote
+              ? (wallet ? `${noteText} · ${wallet.name}` : noteText)
+              : (wallet ? wallet.name : formatDateIndo(transaction.date))}
+          </ThemedText>
         </View>
 
         <View style={styles.rightCol}>
@@ -96,22 +81,6 @@ export function TransactionItem({
             {amountPrefix}
             {formatRupiah(transaction.amount, currency)}
           </ThemedText>
-          {onPressDelete && (
-            <Pressable
-              accessibilityLabel="Hapus transaksi"
-              accessibilityRole="button"
-              onPress={(e) => {
-                e.stopPropagation();
-                onPressDelete(transaction.id);
-              }}
-              hitSlop={10}
-              style={styles.deleteBtn}
-            >
-              <ThemedText style={[styles.deleteText, { color: colors.textSecondary }]}>
-                Hapus
-              </ThemedText>
-            </Pressable>
-          )}
         </View>
       </Pressable>
 
@@ -206,12 +175,12 @@ const styles = StyleSheet.create({
     minHeight: 64,
   },
   iconBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 14,
   },
   contentCol: {
     flex: 1,

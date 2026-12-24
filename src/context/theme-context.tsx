@@ -7,6 +7,10 @@ import { CurrencyCode, setActiveCurrency as setGlobalCurrency } from '@/utils/fo
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+const THEME_STORAGE_KEY = 'amyoney_theme_mode';
+const PRESET_STORAGE_KEY = 'amyoney_color_preset';
+const CURRENCY_STORAGE_KEY = 'amyoney_currency';
+
 interface ThemeContextType {
   themeMode: ThemeMode;
   resolvedTheme: 'light' | 'dark';
@@ -32,10 +36,6 @@ const ThemeContext = createContext<ThemeContextType>({
   setCurrency: () => {},
   toggleTheme: () => {},
 });
-
-const THEME_STORAGE_KEY = 'amyoney_theme_mode';
-const PRESET_STORAGE_KEY = 'amyoney_color_preset';
-const CURRENCY_STORAGE_KEY = 'amyoney_currency';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const deviceColorScheme = useDeviceColorScheme() ?? 'light';
@@ -209,10 +209,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     card: resolvedTheme === 'dark' ? presetConfig.darkBgElement : presetConfig.lightBgElement,
     income: resolvedTheme === 'dark' ? presetConfig.darkIncome : presetConfig.lightIncome,
     incomeBg: resolvedTheme === 'dark' ? presetConfig.darkIncomeBg : presetConfig.lightIncomeBg,
-    expense: resolvedTheme === 'dark' ? presetConfig.darkAccent : presetConfig.lightPrimary,
-    expenseBg: resolvedTheme === 'dark' ? presetConfig.darkBgSelected : presetConfig.lightBgSelected,
+    expense: resolvedTheme === 'dark' ? presetConfig.darkExpense : presetConfig.lightExpense,
+    expenseBg: resolvedTheme === 'dark' ? presetConfig.darkExpenseBg : presetConfig.lightExpenseBg,
     text: resolvedTheme === 'dark' ? presetConfig.darkText : presetConfig.lightText,
     textSecondary: resolvedTheme === 'dark' ? presetConfig.darkTextSecondary : presetConfig.lightTextSecondary,
+    headerGradient: resolvedTheme === 'dark' ? presetConfig.darkHeaderGradient : presetConfig.lightHeaderGradient,
   };
 
   return (

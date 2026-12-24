@@ -3,6 +3,7 @@ import { useAuth } from '@/context/auth-context';
 import { dbRepository, initDatabase } from '@/db/database';
 import { firestoreService } from '@/services/firestore-service';
 import {
+  BudgetPlan,
   BudgetProgress,
   Category,
   Debt,
@@ -12,6 +13,16 @@ import {
   Wallet,
 } from '@/types/money';
 import { getCurrentMonthRange } from '@/utils/format';
+import {
+  computeBudgetMetrics,
+  getCategoryBudgetStatus,
+  getCategorySortRank,
+  getDurationDays,
+  sanitizeAllocations,
+  sortBudgetPlans,
+  sumAllocations,
+  validateBudgetPlanInput,
+} from '@/utils/budget';
 
 export interface MoneyContextType {
   loading: boolean;
@@ -20,6 +31,8 @@ export interface MoneyContextType {
   categories: Category[];
   transactions: Transaction[];
   currentMonthTransactions: Transaction[];
+  budgetPlans: BudgetPlan[];
+  activeBudgetPlan: BudgetPlan | null;
   savingGoals: SavingGoal[];
   debts: Debt[];
   overview: MonthlyOverview;
@@ -35,6 +48,10 @@ export interface MoneyContextType {
   addWallet: (wallet: Omit<Wallet, 'id' | 'updatedAt'>) => Promise<Wallet>;
   deleteWallet: (walletId: string) => Promise<void>;
   resetAllWalletBalances: () => Promise<void>;
+  addBudgetPlan: (plan: BudgetPlan) => Promise<void>;
+  updateBudgetPlan: (id: string, updates: Partial<BudgetPlan>) => Promise<void>;
+  deleteBudgetPlan: (id: string) => Promise<void>;
+  setActiveBudgetPlanId: (id: string) => Promise<void>;
   addSavingGoal: (goal: Omit<SavingGoal, 'id' | 'updatedAt'>) => Promise<void>;
   updateSavingGoalProgress: (id: string, addedAmount: number) => Promise<void>;
   deleteSavingGoal: (id: string) => Promise<void>;
@@ -50,6 +67,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [budgetPlans, setBudgetPlans] = useState<BudgetPlan[]>([]);
   const [savingGoals, setSavingGoals] = useState<SavingGoal[]>([]);
   const [debts, setDebts] = useState<Debt[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,16 +76,18 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
   const reloadData = useCallback(async () => {
     try {
       await initDatabase();
-      const [w, c, t, sg, d] = await Promise.all([
+      const [w, c, t, bp, sg, d] = await Promise.all([
         dbRepository.getWallets(),
         dbRepository.getCategories(),
-        dbRepository.getTransactions(200),
+        dbRepository.getTransactions(5000),
+        dbRepository.getBudgetPlans(),
         dbRepository.getSavingGoals(),
         dbRepository.getDebts(),
       ]);
       setWallets(w);
       setCategories(c);
       setTransactions(t);
+      setBudgetPlans(bp);
       setSavingGoals(sg);
       setDebts(d);
     } finally {
@@ -80,6 +100,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
     let unsubWallets = () => {};
     let unsubCategories = () => {};
     let unsubTransactions = () => {};
+    let unsubBudgetPlans = () => {};
 
     if (!user) {
       reloadData();
@@ -105,14 +126,26 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
         setTransactions(t);
         setLoading(false);
       });
+
+      unsubBudgetPlans = firestoreService.subscribeBudgetPlans(user.uid, (bp) => {
+        setBudgetPlans(bp);
+      });
     });
 
     return () => {
       unsubWallets();
       unsubCategories();
       unsubTransactions();
+      unsubBudgetPlans();
     };
   }, [user, reloadData]);
+
+  // Anggaran terpilih untuk dasbor: yang bertanda isActive, atau anggaran aktif terdekat.
+  const nonArchivedPlans = sortBudgetPlans(budgetPlans.filter((p) => !p.archived));
+  const activeBudgetPlan =
+    budgetPlans.find((p) => p.isActive && !p.archived) ||
+    nonArchivedPlans[0] ||
+    null;
 
   // Kalkulasi agregasi arus kas bulan ini secara reaktif
   const { start: monthStart, end: monthEnd } = getCurrentMonthRange();
@@ -133,27 +166,63 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
   const netCashFlow = monthlyIncome - monthlyExpense;
 
   const expenseCategories = categories.filter((c) => c.type === 'expense');
-  const totalAllocatedBudget = expenseCategories.reduce((sum, c) => sum + (c.monthlyBudget || 0), 0);
 
-  const budgetProgress: BudgetProgress[] = expenseCategories
-    .filter((c) => c.monthlyBudget > 0)
-    .map((cat) => {
-      const spent = currentMonthTransactions
-        .filter((tx) => tx.categoryId === cat.id && tx.type === 'expense')
-        .reduce((sum, tx) => sum + tx.amount, 0);
-      const allocated = cat.monthlyBudget;
-      const remaining = allocated - spent;
-      const percentUsed = allocated > 0 ? Math.min(Math.round((spent / allocated) * 100), 100) : 0;
+  // Pagu diturunkan dari anggaran terpilih. Bila belum ada anggaran sama sekali,
+  // pertahankan kompatibilitas dengan pagu bulanan lama di kategori.
+  let budgetProgress: BudgetProgress[];
+  if (activeBudgetPlan) {
+    const metrics = computeBudgetMetrics(activeBudgetPlan, transactions, categories);
+    budgetProgress = metrics.breakdown.map((item) => {
+      const category: Category =
+        categories.find((c) => c.id === item.catId) || {
+          id: item.catId,
+          name: item.name,
+          type: 'expense',
+          icon: item.icon,
+          color: item.color,
+          monthlyBudget: 0,
+          updatedAt: '',
+        };
       return {
-        category: cat,
-        allocated,
-        spent,
-        remaining,
-        percentUsed,
-        isOverBudget: spent > allocated,
+        category,
+        allocated: item.allocated,
+        spent: item.spent,
+        remaining: item.remaining,
+        percentUsed: item.percentUsed,
+        isOverBudget: item.isOver,
+        status: item.status,
       };
     });
+  } else {
+    budgetProgress = expenseCategories
+      .filter((c) => c.monthlyBudget > 0)
+      .map((cat) => {
+        const spent = currentMonthTransactions
+          .filter((tx) => tx.categoryId === cat.id && tx.type === 'expense')
+          .reduce((sum, tx) => sum + tx.amount, 0);
+        const allocated = cat.monthlyBudget;
+        const remaining = allocated - spent;
+        const percentUsed = allocated > 0 ? (spent / allocated) * 100 : 0;
+        return {
+          category: cat,
+          allocated,
+          spent,
+          remaining,
+          percentUsed,
+          isOverBudget: spent > allocated,
+          status: getCategoryBudgetStatus(allocated, spent),
+        };
+      })
+      .sort((a, b) => {
+        const rankDiff = getCategorySortRank(a.status!) - getCategorySortRank(b.status!);
+        if (rankDiff !== 0) return rankDiff;
+        return b.percentUsed - a.percentUsed || b.allocated - a.allocated;
+      });
+  }
 
+  const totalAllocatedBudget = activeBudgetPlan
+    ? sumAllocations(activeBudgetPlan.allocations)
+    : expenseCategories.reduce((sum, c) => sum + (c.monthlyBudget || 0), 0);
   const totalBudgetSpent = budgetProgress.reduce((sum, b) => sum + b.spent, 0);
 
   const overview: MonthlyOverview = {
@@ -458,6 +527,192 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
     await dbRepository.deleteDebt(id);
   }, []);
 
+  /**
+   * 8. CRUD Pagu Anggaran (Budget Plans) Fleksibel & Independen
+   */
+  const syncCategoryBudgets = useCallback(
+    async (allocations: { [catId: string]: number }) => {
+      const changed = categories.filter(
+        (c) => c.type === 'expense' && (c.monthlyBudget || 0) !== (allocations[c.id] || 0)
+      );
+      if (changed.length === 0) return;
+      setCategories((prev) =>
+        prev.map((c) =>
+          c.type === 'expense' ? { ...c, monthlyBudget: allocations[c.id] || 0 } : c
+        )
+      );
+      await Promise.all(
+        changed.map(async (c) => {
+          const value = allocations[c.id] || 0;
+          await dbRepository.updateCategoryBudget(c.id, value);
+          if (user) {
+            await firestoreService.updateCategoryBudget(user.uid, c.id, value);
+          }
+        })
+      );
+    },
+    [categories, user]
+  );
+
+  const addBudgetPlan = useCallback(
+    async (plan: BudgetPlan) => {
+      const allocations = sanitizeAllocations(plan.allocations);
+      const normalized: BudgetPlan = {
+        ...plan,
+        name: plan.name.trim(),
+        description: plan.description?.trim() || undefined,
+        allocations,
+        totalBudget: sumAllocations(allocations),
+        durationDays: getDurationDays(plan.startDate, plan.endDate),
+        archived: Boolean(plan.archived),
+      };
+
+      const validationError = validateBudgetPlanInput(normalized);
+      if (validationError) {
+        throw new Error(validationError);
+      }
+
+      setBudgetPlans((prev) => {
+        const next = normalized.isActive
+          ? prev.map((p) => ({ ...p, isActive: false }))
+          : prev;
+        return [normalized, ...next];
+      });
+
+      const deactivateIds = normalized.isActive
+        ? budgetPlans.filter((p) => p.isActive && p.id !== normalized.id).map((p) => p.id)
+        : [];
+      await dbRepository.addBudgetPlan(normalized);
+      if (user) {
+        await firestoreService.setBudgetPlan(user.uid, normalized, deactivateIds);
+      }
+      if (normalized.isActive) {
+        await syncCategoryBudgets(normalized.allocations);
+      }
+    },
+    [user, budgetPlans, syncCategoryBudgets]
+  );
+
+  const updateBudgetPlan = useCallback(
+    async (id: string, updates: Partial<BudgetPlan>) => {
+      const existing = budgetPlans.find((p) => p.id === id);
+      if (!existing) return;
+
+      const now = new Date().toISOString();
+      const nextAllocations =
+        updates.allocations !== undefined
+          ? sanitizeAllocations(updates.allocations)
+          : existing.allocations;
+      const nextName = (updates.name ?? existing.name).trim();
+      const nextStart = updates.startDate ?? existing.startDate;
+      const nextEnd = updates.endDate ?? existing.endDate;
+
+      const validationError = validateBudgetPlanInput({
+        name: nextName,
+        startDate: nextStart,
+        endDate: nextEnd,
+        allocations: nextAllocations,
+      });
+      if (validationError) {
+        throw new Error(validationError);
+      }
+
+      const normalizedUpdates: Partial<BudgetPlan> = {
+        ...updates,
+        ...(updates.name !== undefined ? { name: nextName } : {}),
+        ...(updates.description !== undefined
+          ? { description: updates.description?.trim() || undefined }
+          : {}),
+        ...(updates.startDate !== undefined || updates.endDate !== undefined
+          ? {
+              startDate: nextStart,
+              endDate: nextEnd,
+              durationDays: getDurationDays(nextStart, nextEnd),
+            }
+          : {}),
+        ...(updates.allocations !== undefined
+          ? { allocations: nextAllocations, totalBudget: sumAllocations(nextAllocations) }
+          : {}),
+        updatedAt: now,
+      };
+
+      const effectiveUpdates: Partial<BudgetPlan> = {
+        ...normalizedUpdates,
+        ...(normalizedUpdates.archived ? { isActive: false } : {}),
+      };
+
+      const deactivateIds = effectiveUpdates.isActive
+        ? budgetPlans.filter((p) => p.isActive && p.id !== id).map((p) => p.id)
+        : [];
+
+      setBudgetPlans((prev) =>
+        prev.map((p) => {
+          if (p.id === id) {
+            return { ...p, ...effectiveUpdates };
+          }
+          if (effectiveUpdates.isActive) {
+            return { ...p, isActive: false };
+          }
+          return p;
+        })
+      );
+
+      await dbRepository.updateBudgetPlan(id, effectiveUpdates);
+      if (user) {
+        await firestoreService.setBudgetPlan(
+          user.uid,
+          {
+            ...existing,
+            ...effectiveUpdates,
+            updatedAt: now,
+          },
+          deactivateIds
+        );
+      }
+
+      const stillSelected = effectiveUpdates.isActive ?? (existing.isActive && !effectiveUpdates.archived);
+      if (updates.allocations !== undefined && stillSelected) {
+        await syncCategoryBudgets(nextAllocations);
+      }
+    },
+    [user, budgetPlans, syncCategoryBudgets]
+  );
+
+  const deleteBudgetPlan = useCallback(
+    async (id: string) => {
+      setBudgetPlans((prev) => prev.filter((p) => p.id !== id));
+      await dbRepository.deleteBudgetPlan(id);
+      if (user) {
+        await firestoreService.deleteBudgetPlan(user.uid, id);
+      }
+    },
+    [user]
+  );
+
+  const setActiveBudgetPlanId = useCallback(
+    async (id: string) => {
+      const target = budgetPlans.find((p) => p.id === id);
+      if (!target || target.archived) return;
+
+      const deactivateIds = budgetPlans
+        .filter((p) => p.isActive && p.id !== id)
+        .map((p) => p.id);
+
+      setBudgetPlans((prev) =>
+        prev.map((p) => ({ ...p, isActive: p.id === id }))
+      );
+
+      await dbRepository.updateBudgetPlan(id, { isActive: true });
+      if (user) {
+        await firestoreService.setBudgetPlan(user.uid, { ...target, isActive: true }, deactivateIds);
+      }
+      if (target.allocations) {
+        await syncCategoryBudgets(target.allocations);
+      }
+    },
+    [user, budgetPlans, syncCategoryBudgets]
+  );
+
   return (
     <MoneyContext.Provider
       value={{
@@ -467,6 +722,8 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
         categories,
         transactions,
         currentMonthTransactions,
+        budgetPlans,
+        activeBudgetPlan,
         savingGoals,
         debts,
         overview,
@@ -482,6 +739,10 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
         addWallet,
         deleteWallet,
         resetAllWalletBalances,
+        addBudgetPlan,
+        updateBudgetPlan,
+        deleteBudgetPlan,
+        setActiveBudgetPlanId,
         addSavingGoal,
         updateSavingGoalProgress,
         deleteSavingGoal,

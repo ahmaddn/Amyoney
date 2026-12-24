@@ -35,17 +35,38 @@ export interface Transaction {
   syncedToFirebase?: boolean;
 }
 
+export type BudgetPeriodType = 'monthly' | 'weekly' | 'custom';
+export type BudgetStatus = 'active' | 'completed' | 'upcoming' | 'archived';
+export type CategoryBudgetStatus = 'over' | 'near' | 'under' | 'fully_used' | 'no_spending';
+
 export interface BudgetPlan {
   id: string;
   name: string;
+  description?: string;
+  periodType: BudgetPeriodType;
   totalBudget: number;
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   durationDays: number;
-  isActive: boolean;
-  allocations?: { [categoryId: string]: number }; // categoryId -> amount nominal
+  isActive: boolean; // anggaran yang sedang dipilih di dasbor
+  archived?: boolean;
+  allocations: { [categoryId: string]: number }; // categoryId -> amount nominal
   createdAt: string;
   updatedAt: string;
+}
+
+export interface BudgetCategoryBreakdown {
+  catId: string;
+  name: string;
+  icon: string;
+  color: string;
+  categoryExists: boolean;
+  allocated: number;
+  spent: number;
+  remaining: number;
+  percentUsed: number; // tidak dibatasi 100%, bisa lebih saat over budget
+  status: CategoryBudgetStatus;
+  isOver: boolean;
 }
 
 export interface BudgetProgress {
@@ -55,6 +76,7 @@ export interface BudgetProgress {
   remaining: number;
   percentUsed: number;
   isOverBudget: boolean;
+  status?: CategoryBudgetStatus;
 }
 
 export interface MonthlyOverview {

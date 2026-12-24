@@ -1,23 +1,37 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
+import { getPresetIcon } from '@/constants/brand-icons';
 import { useAppTheme } from '@/context/theme-context';
 
 interface AnimatedSplashOverlayProps {
   ready?: boolean;
 }
 
-const PRESET_ICONS = {
-  forest: require('@/assets/images/icon-forest.png'),
-  sapphire: require('@/assets/images/icon-sapphire.png'),
-  obsidian: require('@/assets/images/icon-obsidian.png'),
-  terracotta: require('@/assets/images/icon-terracotta.png'),
-};
-
 export function AnimatedSplashOverlay({ ready = true }: AnimatedSplashOverlayProps) {
-  const { colorPreset, colors } = useAppTheme();
+  const { colorPreset, colors, isThemeLoaded } = useAppTheme();
   const [visible, setVisible] = useState(true);
   const [opacity, setOpacity] = useState(1);
+
+  // Penutup warna dari root HTML (`+html.tsx`) dilepas setelah tema pilihan
+  // pengguna selesai dimuat dan splash bertema ini sudah tergambar, supaya tidak
+  // ada kedipan warna tema bawaan. Batas waktu menjaga kalau penyimpanan gagal.
+  useEffect(() => {
+    if (!isThemeLoaded) return;
+
+    const frame = requestAnimationFrame(() => {
+      document.getElementById('amyoney-boot-splash')?.remove();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isThemeLoaded]);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      document.getElementById('amyoney-boot-splash')?.remove();
+    }, 1500);
+    return () => clearTimeout(timeout);
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
@@ -34,22 +48,31 @@ export function AnimatedSplashOverlay({ ready = true }: AnimatedSplashOverlayPro
 
   if (!visible) return null;
 
-  const activeIcon = PRESET_ICONS[colorPreset] || PRESET_ICONS.forest;
+  const activeIcon = getPresetIcon(colorPreset);
 
   return (
     <View style={[styles.splashOverlay, { opacity, backgroundColor: colors.heroBg }]}>
-      <View style={styles.brandContainer}>
-        <Image
-          source={activeIcon}
-          style={styles.splashLogo}
-          resizeMode="contain"
-          fadeDuration={0}
-        />
-        <Text style={[styles.brandTitle, { color: colors.heroText }]}>
-          Amyoney<Text style={{ color: colors.heroAccent }}>.</Text>
-        </Text>
-        <Text style={[styles.brandSubtitle, { color: colors.textSecondary }]}>Personal Money & Budget</Text>
-      </View>
+      <LinearGradient
+        colors={colors.headerGradient}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={[styles.gradientContainer, { backgroundColor: colors.heroBg }]}
+      >
+        <View style={styles.brandContainer}>
+          <Image
+            source={activeIcon}
+            style={styles.splashLogo}
+            resizeMode="contain"
+            fadeDuration={0}
+          />
+          <Text style={[styles.brandTitle, { color: colors.text }]}>
+            amyoney<Text style={{ color: colors.brandAccent }}>.</Text>
+          </Text>
+          <Text style={[styles.brandSubtitle, { color: colors.textSecondary }]}>
+            Personal Money & Budget
+          </Text>
+        </View>
+      </LinearGradient>
     </View>
   );
 }
@@ -61,37 +84,39 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: '#173D32',
-    alignItems: 'center',
-    justifyContent: 'center',
     zIndex: 999999,
     transitionProperty: 'opacity',
     transitionDuration: '400ms',
   } as any,
+  gradientContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   brandContainer: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   splashLogo: {
-    width: 84,
-    height: 84,
-    borderRadius: 24,
-    marginBottom: 16,
+    width: 88,
+    height: 88,
+    borderRadius: 26,
+    marginBottom: 18,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
   },
   brandTitle: {
-    fontSize: 34,
+    fontSize: 36,
     fontWeight: '800',
-    color: '#F7F8F5',
-    letterSpacing: -0.8,
-  },
-  limeDot: {
-    color: '#C9F36A',
+    letterSpacing: -1,
   },
   brandSubtitle: {
     fontSize: 13,
-    color: '#A2B3AC',
     marginTop: 6,
     letterSpacing: 0.5,
+    fontWeight: '600',
     textTransform: 'uppercase',
   },
 });

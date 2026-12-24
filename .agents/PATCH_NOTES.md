@@ -2,6 +2,319 @@
 
 Dokumentasi riwayat pembaruan sistem dan perubahan aplikasi Amyoney.
 
+## [1.6.1] - 24 Desember 2026
+
+### Logo & Splash Screen Dinamis Mengikuti Tema & Perbaikan Bundling Android
+- **Logo Preset Resmi (`src/constants/brand-icons.ts`)**: Memperbaiki kegagalan bundling Metro/EAS Update (`Unable to resolve "@/assets/images/logo.svg"`) dengan memetakan seluruh preset tema (`forest`, `sapphire`, `obsidian`, `terracotta`) ke aset PNG resmi yang sudah ada di `assets/images/icon-*.png`.
+- **Kompatibilitas Native Android/iOS & Web**: Menghapus `tintColor` pada komponen `<Image>` di `animated-icon.tsx`, `animated-icon.web.tsx`, dan `auth.tsx` agar ikon PNG penuh warna tidak tertimpa warna solid, serta memastikan rendering aman di Android tanpa memerlukan SVG transformer.
+- **Perbaikan Typecheck `budget-tab.tsx`**: Menambahkan penanganan status `'archived'` pada `getStatusBadge` agar `tsc --noEmit` lolos tanpa error.
+- **Transisi Tanpa Kedip & Persistensi Tema**: Tema tersimpan dibaca sebelum React render melalui `+html.tsx` boot script dan tetap tersimpan di AsyncStorage.
+
+## [1.6.0] - 27 November 2026
+
+### Pagu Anggaran Fleksibel Independen, Riwayat & Laporan Selisih
+- **Akar Masalah**:
+  - Pengaturan pagu sebelumnya hanya disimpan di AsyncStorage berbasis key statis tunggal dan alokasi kategori terikat ke `category.monthlyBudget` tanpa relasi tanggal/periode. Akibatnya, perubahan pagu rentan tidak tersimpan atau hilang saat berpindah tab, serta tidak memungkinkan variasi nominal anggaran antarperiode.
+  - Tampilan daftar kategori menampilkan seluruh kategori belanja sekaligus, termasuk kategori yang belum dialokasikan, sehingga daftar menjadi panjang dan kurang fokus.
+- **Perbaikan & Fitur Baru**:
+  - **Penyimpanan Permanen & Multi-Periode (`src/db/database.ts` & `src/services/firestore-service.ts`)**:
+    - Dibuat tabel database `budget_plans` di SQLite dan sub-koleksi sinkronisasi Cloud Firestore.
+    - Setiap periode anggaran memiliki entitas tersendiri (`BudgetPlan`), berisi: nama anggaran, tipe periode (`monthly`, `weekly`, `custom`), rentang tanggal mulai-selesai, total nominal anggaran, durasi hari, dan alokasi per kategori (`allocations: { [categoryId]: number }`).
+    - Periode baru tidak pernah menimpa riwayat anggaran sebelumnya.
+  - **Urutan Kategori Pagu Anggaran Berprioritas**:
+    - Hanya kategori yang memiliki pagu yang ditampilkan di daftar utama.
+    - Kategori otomatis diurutkan dari nominal alokasi pagu terbesar ke terkecil di posisi paling atas.
+  - **Periode Fleksibel & Kustom**:
+    - Pengguna dapat memilih periode Bulanan, Mingguan (rentang beberapa minggu), atau Tanggal Kustom dengan nama yang dipersonalisasi.
+    - Validasi tanggal selesai tidak boleh lebih awal dari tanggal mulai dan nominal tidak boleh negatif.
+  - **Riwayat Anggaran & Detail**:
+    - Sub-tab Riwayat menampilkan kartu semua anggaran yang pernah dibuat dengan indikator status: `Aktif` (hijau), `Selesai` (abu-abu), dan `Belum Mulai` (aksen pemasukan).
+    - Memuat informasi nama anggaran, periode tanggal, total pagu, pengeluaran aktual, dan sisa anggaran.
+    - Tersedia modal rincian detail per riwayat anggaran dan tombol untuk mengaktifkan kembali anggaran.
+  - **Laporan Selisih Anggaran (Lebih atau Minus)**:
+    - Sub-tab Laporan Selisih menghitung `Sisa = Pagu - Pengeluaran`.
+    - Kartu indikator status visual: Aman (Hijau), Siaga (Kuning jika penggunaan >= 80%), dan Minus / Defisit (Merah).
+    - Metrik perbandingan: Total Pagu, Pengeluaran Aktual, Sisa/Selisih (+/-), Rasio Persentase Terpakai.
+    - Rincian tabel selisih per kategori dengan status progress bar dan tag status (Sisa Aman / Lewat Pagu).
+  - **Antarmuka & UX Responsif (`src/components/tabs/budget-tab.tsx`)**:
+    - 3 sub-tab navigasi intuitif: "Anggaran Aktif", "Riwayat", dan "Laporan Selisih".
+    - Tombol "+ Buat Anggaran Baru" yang mudah diakses di bagian atas.
+    - Modal interaktif untuk membuat/mengedit anggaran, mengatur alokasi kategori, dan date picker modal terintegrasi.
+
+---
+
+## [1.5.2] - 26 November 2026
+
+### Splash Tanpa Warna Tema yang Salah
+- **Akar masalah**:
+  - Splash native (`expo-splash-screen` di `app.json`) digambar OS sebelum JavaScript berjalan, jadi tidak bisa membaca tema/preset dari AsyncStorage. Blok `dark` pada konfigurasi mengikuti mode gelap **sistem**, bukan tema aplikasi, sehingga tema terang di ponsel bermode gelap menampilkan splash gelap.
+  - Konfigurasi splash adalah aset build: perubahan `app.json` tidak bisa dikirim lewat EAS OTA, itulah sebabnya percobaan sebelumnya (patch 1.4.9) tidak terlihat di perangkat.
+  - Di web, root HTML tidak punya warna latar dan `ThemeProvider` baru membaca tema setelah render pertama, sehingga sempat muncul layar putih lalu hijau bawaan sebelum tema pilihan pengguna.
+- **Perbaikan**:
+  - `app.json`: splash statis disatukan (tanpa varian `dark`) dengan latar `#133E2D` (sama dengan warna tile `icon.png`) di `imageWidth: 120`, sehingga splash hanya tampil sebagai lambang aplikasi tanpa mengklaim tema tertentu.
+  - `src/app/+html.tsx` (baru): root HTML menyuntik `<style>` latar dan `meta[name=theme-color]` dari tema tersimpan sebelum frame pertama dilukis, plus `div#amyoney-boot-splash` yang menutupi HTML pratinjau (yang selalu bertema bawaan) sampai React siap. Fallback forest dipakai bila JavaScript mati.
+  - `src/components/animated-icon.web.tsx`: penutup `#amyoney-boot-splash` dilepas setelah `isThemeLoaded` dan splash bertema tergambar (dengan batas waktu 1,5 detik sebagai pengaman).
+  - `src/constants/brand-icons.ts` (baru): peta lambang per preset; dipakai `animated-icon.tsx`, `animated-icon.web.tsx`, dan `auth.tsx` agar logo mengikuti tema, bukan selalu `icon.png`.
+  - `src/context/theme-context.tsx`: sempat dicoba membaca preferensi sinkron di modul, tetapi itu memicu hydration mismatch (React #418) di web karena HTML pratinjau selalu bertema bawaan. Pembacaan tetap asinkron dan kedipan ditutup oleh `#amyoney-boot-splash`.
+- **Catatan**: warna splash sistem tetap hanya berubah lewat build native baru; OTA hanya mengirim bagian JavaScript/HTML-nya.
+
+---
+
+## [1.5.1] - 26 November 2026
+
+### Pilihan Warna Aksen Sejajar di Pengaturan
+- **Dua Kolom Rata**:
+  - `presetGrid` di `src/components/tabs/settings-tab.tsx` memakai `flexWrap` dengan kartu selebar isinya, sehingga baris kedua (`Midnight Obsidian`, `Nordic Terracotta`) lebih lebar dan tepi kanan tidak lurus.
+  - Di bawah lebar 480px, kartu kini memakai `presetBtnCompact` (`flexBasis: '40%'` + `flexGrow: 1`), jadi susunannya dua baris dua kolom dengan lebar identik dan mengisi penuh grid.
+- **Nama Warna Satu Baris**:
+  - Label diberi `numberOfLines={1}`, `flexShrink: 1`, `adjustsFontSizeToFit`, dan `minimumFontScale={0.85}` agar `Midnight Obsidian` tidak terpotong di ponsel sempit (penyesuaian ukuran huruf hanya berlaku di iOS/Android).
+  - Jarak ikon-ke-teks 6px dan padding horizontal 10px, dengan isi kartu di tengah.
+- **Layar Lebar Tidak Berubah**: mulai 480px kartu kembali selebar isinya.
+
+---
+
+## [1.5.0] - 26 November 2026
+
+### Aksi Cepat Beranda Rapi di Layar Ponsel
+- **Dua Kolom Sejajar**:
+  - Deretan tombol aksi cepat di `src/components/tabs/overview-tab.tsx` sebelumnya memakai `flexWrap` dengan lebar mengikuti isi, sehingga di layar ponsel baris pertama dan kedua punya lebar berbeda dan tepi kanan bergerigi.
+  - Keempat tombol kini memakai `flexBasis: '40%'` dengan `flexGrow: 1` di bawah lebar 560px, jadi susunannya dua baris dua kolom dengan lebar identik dan memenuhi lebar kontainer.
+- **Label Satu Baris**:
+  - Setiap label diberi `numberOfLines={1}` dan `flexShrink: 1`, sehingga teks tidak turun baris di layar sempit.
+  - Isi tombol (ikon dan teks) dirapatkan ke tengah lewat `justifyContent: 'center'`, jarak ikon-ke-teks 6px, dan padding horizontal 10px agar `Pindai Struk` tetap utuh pada layar 320px.
+- **Layar Lebar Tidak Berubah**:
+  - Mulai lebar 560px, tombol kembali ke lebar isi dan menyusun diri dalam satu baris seperti sebelumnya.
+
+---
+
+## [1.4.9] - 26 November 2026
+
+### Splash Screen Mengikuti Tema Terang & Gelap
+- **Splash Native Punya Varian Gelap**:
+  - Plugin `expo-splash-screen` di `app.json` kini memakai `backgroundColor` `#D8F3E5` (nilai `lightHeroBg` preset Emerald Forest) dan blok `dark` dengan `#09231B` (nilai `darkHeroBg` preset yang sama), menggantikan `#173D32` yang dipakai untuk semua kondisi.
+  - `imageWidth` diturunkan dari `120` ke `88` agar ukuran logo splash native sama dengan logo overlay bertema (`splashLogo` 88px).
+  - Varian gelap terverifikasi lewat `npx expo config --type introspect`: Android menghasilkan `values-night/colors.xml` (`splashscreen_background` `#09231B`) dan iOS menghasilkan colorset dengan appearance `dark`.
+- **Transisi ke Splash Bertema Tanpa Kedip**:
+  - `src/components/animated-icon.tsx` menunggu `isThemeLoaded` dan `onLayout` overlay sebelum memanggil `SplashScreen.hideAsync()`, sehingga splash native tidak dilepas saat overlay masih memakai warna tema bawaan.
+  - Warna root window (`SystemUI.setBackgroundColorAsync`) dan latar overlay/gradien diisi `colors.heroBg` dari tema aktif, jadi tidak ada layar putih atau hitam di sela pergantian.
+  - iOS memakai `SplashScreen.setOptions({ fade: true, duration: 200 })` agar peralihan ke overlay bertema tidak menghentak.
+  - Efek web sebelumnya memanggil `setState` langsung di dalam effect (error `react-hooks/set-state-in-effect`); pemanggilan itu dipindah ke `setTimeout` yang tetap dibersihkan saat unmount.
+- **Batasan Native**: splash native dibuat saat build dan hanya bisa membedakan mode terang/gelap sistem, bukan preset pilihan pengguna di menu Pengaturan. Preset (Forest, Sapphire, Obsidian, Terracotta) diterapkan oleh overlay splash aplikasi setelah JS berjalan. Perubahan warna splash native hanya berlaku pada build APK/IPA baru, bukan lewat OTA.
+
+---
+
+## [1.4.8] - 26 November 2026
+
+### Formulir Pagu Tidak Tertutup Keyboard
+- **Bottom Sheet Ikut Naik**:
+  - `src/components/tabs/budget-tab.tsx` kini membungkus modal **Atur Pagu Kategori** dan **Atur Target Pagu** dengan `KeyboardAvoidingView` (`behavior="padding"`). Saat keyboard terbuka di HP, sheet bergeser ke atas sehingga kolom isian dan tombol Simpan tetap terlihat.
+  - `modalScrollBody` diberi `flexShrink: 1` agar daftar isian menyesuaikan sisa ruang layar dan tidak terpotong saat keyboard tampil.
+
+---
+
+## [1.4.7] - 26 November 2026
+
+### Pagu Anggaran Mulai dari Kosong
+- **Tanpa Nominal Bawaan**:
+  - `targetOverallBudget` di `src/components/tabs/budget-tab.tsx` sebelumnya diisi `3000000` dan input modalnya diisi `'3000000'`, sehingga target pagu langsung tampil 3 juta saat halaman dibuka. Keduanya kini mulai dari `0` dan string kosong.
+  - Periode `budgetDurationDays` juga tidak lagi diisi `30` di awal. Tombol menampilkan `Atur` sampai periode benar-benar diisi.
+- **Formulir Benar-Benar Kosong**:
+  - Input nominal, persentase, dan periode di modal **Atur Target Pagu** serta **Atur Pagu Kategori** kini dibuka dalam keadaan kosong.
+  - `handleOpenEdit` tidak lagi memasang persentase `10` untuk kategori yang belum punya pagu.
+  - Tanggal mulai dan selesai tidak lagi otomatis diisi tanggal 1 dan akhir bulan berjalan, tetapi menampilkan `Pilih tanggal` sampai pengguna memilihnya di kalender.
+  - Simpan hanya berjalan bila periode hari atau rentang tanggal sudah diisi, sehingga tidak ada nilai pengganti 30 hari yang dipakai diam-diam.
+- **Seeder Pagu Dinonaktifkan**:
+  - `defaultBudget` dihapus dari `src/constants/default-categories.ts`, sehingga `seedDefaultData` (SQLite), `seedDefaultDataInMemory` (web), dan `seedInitialUserData` (Firestore) tidak lagi menulis pagu contoh ke kategori.
+  - Seluruh kategori awal kini tersimpan dengan `monthlyBudget: 0`. Data master kategori tetap dibuat, dan pagu yang sudah diubah pengguna tidak disentuh.
+
+---
+
+## [1.4.6] - 26 November 2026
+
+### Versi Aplikasi Ikut Terbarui Otomatis
+- **Nomor Versi Tidak Lagi Ditulis Manual**:
+  - Baris **Versi Aplikasi** di `src/components/tabs/settings-tab.tsx` sebelumnya memakai teks tetap `1.3.8 (EAS Preview)` sehingga ketinggalan dari Patch Notes.
+  - Kini nilainya diambil dari `APP_PATCH_NOTES[0].version`, jadi setiap entri Patch Notes baru langsung mengubah nomor versi yang tampil.
+- **Label Channel Ikut Menyesuaikan**:
+  - Keterangan di belakang versi dibaca dari `Updates.channel` (`expo-updates`): channel `preview` tampil sebagai `EAS Preview`, channel lain mengikuti namanya, dan tanpa channel tampil `Development` (atau `Web` di web).
+
+---
+
+## [1.4.5] - 26 November 2026
+
+### Daftar Sumber Dana Lebih Rapi
+- **Satu Dompet Satu Baris**:
+  - Pilihan dompet / rekening pada modal **Atur Target Pagu** kini memakai daftar baris penuh (`walletChipList`), bukan chip dengan lebar berbeda-beda yang membuat baris terlihat berselang-seling.
+  - Nama dompet berada di kiri (terpotong rapi dengan elipsis bila panjang) dan nominal sejajar di kanan, sehingga mudah dibandingkan.
+- **Ukuran Seragam**:
+  - Semua baris memakai `paddingVertical: 10`, `borderRadius: 10`, `gap: 12`, dan lebar penuh, jadi tinggi dan jaraknya konsisten.
+
+---
+
+## [1.4.4] - 26 November 2026
+
+### Chip Sumber Dana Tidak Terpotong Lagi
+- **Baris Chip Rapi di Atur Target Pagu**:
+  - Baris pilihan dompet / rekening pada modal **Atur Target Pagu** sebelumnya memakai `ScrollView` horizontal, sehingga chip terakhir terpotong di tepi kanan.
+  - Diganti dengan `View` ber-`flexWrap`, `gap: 8`, dan `maxWidth: '100%'` per chip, jadi chip turun ke baris berikutnya bila tidak muat.
+- **Nama Dompet Panjang Tetap Terbaca**:
+  - Teks chip diberi `flexShrink: 1` agar mengikuti lebar modal dan nominal tidak terpotong di layar sempit.
+
+---
+
+## [1.4.3] - 26 November 2026
+
+### Pemilih Tanggal Kalender di Atur Target Pagu
+- **Tanggal Mulai & Selesai Kini Pakai Kalender**:
+  - Kolom teks manual `YYYY-MM-DD` pada mode **Rentang Kalender** diganti komponen `DatePickerModal` (`src/components/money/date-picker-modal.tsx`).
+  - Ketuk kolom tanggal, lalu pilih hari pada kalender. Kalender dimulai Senin dengan tombol navigasi bulan dan pintasan **Hari Ini**.
+- **Format Tanggal Lebih Mudah Dibaca**:
+  - Tanggal tampil sebagai `dd/mm/yyyy` disertai ikon kalender, menggantikan format database pada input native.
+- **Rentang Selalu Masuk Akal**:
+  - Bila tanggal mulai dipilih melewati tanggal selesai, tanggal selesai ikut menyesuaikan, dan sebaliknya, sehingga periode tidak pernah terbalik.
+- **Tanpa Modul Native Baru**:
+  - Kalender dibuat murni dengan React Native sehingga tetap bisa dikirim lewat EAS Update tanpa perlu build ulang.
+
+---
+
+## [1.4.2] - 26 November 2026
+
+### Transisi Menu Tambah Lebih Tenang
+- **Hilangkan Efek Memantul**:
+  - Menu aksi cepat (`QuickActionMenu`) sebelumnya memakai `SlideInDown.springify().damping(18)` sehingga pill aksi memantul naik-turun sebelum diam.
+  - Kini memakai satu gerak tenang: fade dengan geser 10px, durasi 160ms, dan `Easing.out(Easing.quad)`.
+- **Animasi Tutup Benar-Benar Jalan**:
+  - Sebelumnya komponen langsung `return null` ketika `visible` bernilai false, sehingga `SlideOutDown` tidak pernah tampil dan menu menutup mendadak.
+  - Modal kini tetap terpasang selama 160ms transisi keluar, jadi durasi masuk dan keluar sama dan lapisan scrim selesai bersamaan.
+- **Umpan Balik Tekan Lebih Halus**:
+  - Tombol (+) di tab bar dan tombol (x) di menu aksi memakai `withTiming` 120ms saat ditekan, menggantikan skala yang berubah seketika.
+
+---
+
+## [1.4.1] - 26 November 2026
+
+### Target Pagu Anggaran Tersimpan Permanen
+- **Perbaikan Target Pagu Kembali ke Default**:
+  - Mengatasi masalah target pagu bulanan (nominal dan periode) yang kembali ke `Rp 3.000.000` / `30H` setelah berpindah halaman. Sebelumnya nilai target hanya disimpan di `useState` lokal `BudgetTab` sehingga hilang saat komponen di-unmount ketika berpindah tab.
+  - Target pagu kini dipersistenkan ke `AsyncStorage` dengan key `@amyoney_budget_settings` dan dimuat kembali setiap halaman Pagu Anggaran dibuka.
+- **Penyimpanan Periode & Dompet Sumber**:
+  - Metode periode (hitungan hari atau rentang kalender), tanggal mulai/selesai, serta dompet sumber dana ikut tersimpan bersama target pagu.
+- **Alokasi Kategori Tetap Akurat**:
+  - Perhitungan persentase alokasi kategori kini memakai target pagu tersimpan, bukan angka default, sehingga nominal alokasi tidak berubah setelah aplikasi dibuka ulang.
+
+---
+
+## [1.4.0] - 21 November 2026
+
+### Optimasi Fleksibilitas Tipografi & Penyesuaian Ruang Teks Nominal
+- **Penyesuaian Descender Tipografi Input Transaksi**:
+  - Memperbaiki pemotongan ekor huruf `p` pada tulisan `"Rp"` di area nominal modal pencatatan transaksi (`AddTransactionModal`).
+  - Menambahkan properti `lineHeight: 48` pada font 38px, `includeFontPadding: false`, dan `marginVertical: 4` agar teks memiliki ruang render vertikal yang sempurna di Android.
+  - Mengaktifkan `adjustsFontSizeToFit` dengan `minimumFontScale: 0.65` dan `numberOfLines: 1` agar saat mengetikkan nominal panjang (misal puluhan juta), ukuran teks otomatis menyesuaikan tanpa menabrak batas atau terpotong.
+- **Pill Filter Transaksi Horizontal Fleksibel**:
+  - Mengubah baris tombol filter jenis transaksi (*Semua, Pengeluaran, Pemasukan, Transfer*) di halaman Riwayat Transaksi menjadi kontainer yang dapat digulir horizontal secara halus (`horizontal ScrollView` dengan `showsHorizontalScrollIndicator: false`).
+  - Menghilangkan masalah terpotongnya tombol di tepi kanan layar ponsel (seperti tombol *"Transfer"* yang terpotong pada layar sempit).
+- **Pemisahan & Fleksibilitas Baris Ringkasan Pagu**:
+  - Mengatasi teks yang saling bertabrakan antara `"Dialokasikan Rp 10.550.000"` dan `"Aman Rp 333.333/hari"` di kartu Target Pagu Bulanan.
+  - Menambahkan properti `gap: 12`, `flexWrap: 'wrap'`, dan `flexShrink: 1` pada kontainer ringkasan.
+  - Mengaktifkan `adjustsFontSizeToFit` dengan `minimumFontScale: 0.8` sehingga teks nominal besar otomatis menyesuaikan ukuran font dan tidak pernah menempel atau menabrak satu sama lain di layar perangkat apa pun.
+- **Penyesuaian Fleksibilitas Nominal Uang**:
+  - Mengatasi kendala teks nominal bertumpuk atau terpotong pada huruf descender (seperti ekor huruf `p` pada `Rp` yang menabrak teks di bawahnya).
+  - Menetapkan `lineHeight: 46` yang cukup untuk font ukuran 36px, `includeFontPadding: false`, dan `marginVertical: 4`.
+  - Mengaktifkan `adjustsFontSizeToFit` dengan `minimumFontScale: 0.7` dan `numberOfLines: 1` agar angka nominal yang panjang (misalnya puluhan hingga ratusan juta) otomatis menyesuaikan ukuran font tanpa terpotong atau merusak tata letak.
+
+---
+
+## [1.3.9] - 9 November 2026
+
+### Harmonisasi Kontras Mode Terang & Rapi Lembut Modal Input Transaksi
+- **Sinkronisasi Warna Tombol (+) Tab Bar Sesuai Tema**:
+  - Mengubah gradien tombol squircle (+) tengah pada navigasi bawah dan tombol tutup menu aksi cepat agar dinamis mengikuti token warna tema aktif (`colors.brandAccent` dan `colors.brandPrimary`), bukan lagi biru statis (`#60A5FA` -> `#2563EB`).
+  - Saat memilih tema **Emerald Forest**, tombol (+) kini otomatis berwarna **hijau emerald/mint** yang serasi sempurna dengan header dan elemen lainnya. Begitu pula pada tema Obsidian dan Terracotta.
+- **Harmonisasi Kontras Mode Terang**:
+  - Mengganti gradien header biru pekat yang kontras tajam menjadi gradien langit lembut (`#E0F2FE` -> `#F8FAFC`) yang menyatu alami dengan kartu putih dan teks gelap berstandar WCAG AAA.
+  - Menyelaraskan seluruh preset tema (Forest, Sapphire, Obsidian, Terracotta) agar gradien terang di latar atas terasa tenang, ethereal, dan tidak lagi memisah secara canggung dari area konten putih di bawahnya.
+- **Optimasi Layout Modal Input Transaksi**:
+  - Menghapus kartu asisten/analisis redundant ("Evaluasi Catatan Belanja") yang mempersempit layar modal pencatatan.
+  - Menyusun alur formulir secara teratur dan lapang: Pemilih Dompet Sumber -> Segmented Tipe -> Angka Nominal Terpusat -> Pilihan Kategori Ramping -> Catatan & Tombol Kamera OCR -> Keypad Terintegrasi -> Tombol Simpan Lebar.
+- **Proporsi Tipografi Nominal Input**:
+  - Menyesuaikan ukuran angka nominal menjadi 38px dengan tracking proporsional (`letterSpacing: -1`) sehingga tampak seimbang dan tidak lagi menabrak elemen sekitarnya.
+
+---
+
+## [1.3.8] - 9 November 2026
+
+### Redesain Kompak Multi-Kolom Web & Pintasan Mandiri Tiap Tab (Kippo Aesthetic)
+- **Penyempurnaan Squircle (+) Tab Bar Bebas Artefak**:
+  - Memperbaiki pembungkus tombol squircle tengah dengan radius presisi (`borderRadius: 16`), dimensi identik 48x48, dan `backgroundColor: 'transparent'`, menghilangkan artefak sudut kotak hitam di web sehingga pendar dan sudutnya benar-benar mulus.
+- **Navigasi Profil Mulus (Bukan Popup Terpotong)**:
+  - Mengetuk tombol profil di beranda kini langsung beralih ke tab Pengaturan utama yang lapang secara mulus tanpa memicu dialog popup terpotong.
+- **Header Tanggal Bersih pada Tab "Semua" Transaksi**:
+  - Tampilan transaksi pada mode tab "Semua" kini selalu memiliki pengelompokan header tanggal yang jelas (`9 Nov 2026 · 2 Transaksi`), sehingga tidak lagi tampil sebagai daftar datar tanpa tanggal.
+- **Eliminasi Teks Berlebih & Desain Minimalis di Pengaturan**:
+  - Menghapus paragraf penjelasan panjang, bullet points tutorial notifikasi, dan teks petunjuk yang membuat layar sesak. Layar pengaturan kini bernapas lega, bersih, dan ringkas ala iOS/Kippo.
+- **Perombakan Total Kartu Pagu Anggaran**:
+  - Mengeliminasi kotak ganda analitis yang padat teks. Digantikan dengan satu kartu ringkasan target pagu yang ramping.
+  - Kartu kategori belanja didesain ulang menjadi kartu squircle 1-tap yang elegan dengan progress bar halus, nominal terpakai/pagu yang rapi, dan tanpa tombol ganda kecil `[Ubah]` & `[Pagu]` yang menumpuk.
+- **Relayout Dashboard Web Multi-Kolom (Bukan Simulator Sempit)**:
+  - Di browser web desktop, kartu dan widget tidak lagi meregang canggung atau dipaksa ke dalam kotak simulator ponsel yang sempit.
+  - Tampilan otomatis tertata rapi dalam sistem grid multi-kolom terpusat (`maxWidth: 1040-1140px`) yang elegan, lapang, dan proporsional.
+- **Pintasan Mandiri Per Halaman (Contextual Shortcuts Tanpa Bertumpuk)**:
+  - Menghapus penumpukan seluruh tombol fitur di Beranda.
+  - Beranda kini memiliki pintasan cepat catat pengeluaran, pemasukan, transfer dompet, dan pindai struk.
+  - Pagu Anggaran memiliki tombol pintasan langsung `+ Kategori` di header.
+- **Pengaturan Dashboard 2-Kolom Web**:
+  - Halaman Pengaturan pada desktop web kini terbagi menjadi 2 kolom rapi: Profil, Sinkronisasi Cloud, dan Info Versi di kolom kiri; Tema, Palet Aksen, Mata Uang, dan Notifikasi di kolom kanan.
+- **Modal Catat Transaksi Kompak & Dinamis (Kippo Add Activity)**:
+  - Judul dinamis yang menyesuaikan jenis transaksi: *"Catat Pengeluaran"*, *"Catat Pemasukan"*, atau *"Transfer Dompet"*.
+  - Pengalih jenis transaksi 1-tap (*Segmented Pill Group*) yang responsif.
+  - Label dompet adaptif (*"masuk ke"* saat pemasukan, *"dari"* saat pengeluaran).
+  - Tampilan nominal besar bersih dengan tipografi tabular dan informasi saldo terkini.
+  - Tombol simpan dengan warna kontekstual (Coral Red untuk pengeluaran, Emerald Green untuk pemasukan, Brand Accent untuk transfer).
+- **Menu Aksi Cepat Ringkas & Bahasa Indonesia**:
+  - Speed dial melayang kini bersih dengan 4 opsi esensial berbahasa Indonesia murni (*Pindai Struk, Transfer Dompet, Pemasukan, Pengeluaran*) tanpa tombol asing non-fungsional.
+- **Bottom Navigation Bar Presisi Kippo**:
+  - Tombol tengah squircle bercahaya biru gradien langit cerah (`#60A5FA` -> `#2563EB`) dengan ikon (+) putih bersih dan dock tengah ramping di desktop web.
+
+---
+
+## [1.3.7] - 9 November 2026
+
+### Penyelarasan 1:1 Kippo, Mode Gelap Mewah & Bahasa Indonesia
+- **Penyelarasan Bahasa Indonesia & Copywriting Bersih**:
+  - Mengembalikan seluruh teks (modal pencatatan aktivitas, menu aksi cepat, header beranda, tombol aksi) ke Bahasa Indonesia yang lugas dan bersahabat tanpa istilah asing yang membingungkan.
+- **Perombakan Total Mode Gelap (Deep Midnight & Ambient Aurora)**:
+  - Mengeliminasi warna latar muram dan garis batas kotak kaku (`borderWidth` tebal) yang sebelumnya membuat mode gelap tampak tidak rapi ("kureng").
+  - Menghadirkan palet *velvety deep space* dengan *frosted glass hairline border* (`rgba(255, 255, 255, 0.08)`), permukaan kartu mengambang halus, teks putih berdefinisi tajam (`#FFFFFF`), dan gradien aurora malam yang menyatu sempurna.
+- **Menu Aksi Cepat Fungsional & Shortcut Pindai Struk**:
+  - Menggantikan tombol non-fungsional dengan tombol *"Pindai Struk"* langsung ke kamera OCR serta aksi transfer dompet, pemasukan, pengeluaran, dan tambah kategori.
+- **Penyederhanaan Layout Beranda (Bebas Sesak)**:
+  - Menghilangkan penumpukan tombol fitur yang ramai di beranda, menjaga estetika lapang Kippo dengan *Batas Aman Belanja*, *Saldo Keseluruhan*, *Kategori Anggaran*, dan *Aktivitas Terkini* terbuka.
+- **Pemisahan Fitur Bersih per Halaman**:
+  - Setiap halaman (Pagu, Transaksi, Tabungan & Hutang, Statistik, Pengaturan) berdiri mandiri dengan pintasan aksi yang relevan pada modulnya masing-masing tanpa tumpang tindih.
+- **Perbaikan Syntax Splash Screen Web**:
+  - Memperbaiki kendala syntax pada overlay splash web sehingga kompilasi dan render di web maupun mobile berjalan 100% mulus.
+
+---
+
+## [1.3.6] - 9 November 2026
+
+### Redesain Antarmuka Bersih & Lapang (Kippo UI Experience)
+- **Desain Visual Bersih & Ringan (Inspirasi Kippo)**:
+  - Seluruh layout Beranda dan halaman utama dirombak agar tidak sesak dan terasa sangat ringan. Menghilangkan hero card kotak gelap pekat bertumpuk, digantikan dengan tipografi minimalis, kartu saldo mengambang (*Current Balance*), dan ruang bernapas yang luas.
+- **Safe to Spend Highlight**:
+  - Saldo batas belanja aman bulanan dan harian kini tampil bersih di bagian atas dengan tipografi besar dan micro-copy informatif (*e.g. "X hari tersisa bulan ini, aman belanja Rp Y/hari"*).
+- **Budget Category Horizontal Carousel**:
+  - Slider mini-card anggaran horizontal bergaya modern lengkap dengan indikator progress bar dan rasio belanja per kategori.
+- **Bottom Navigation Bar Ramping & Quick Actions Speed Dial (+)**:
+  - Navigasi bawah mengadopsi ikon-ikon ramping persis desain Kippo (Home squircle solid, Layer stack, Clock history, dan Nut settings).
+  - Tombol (+) squircle tengah memicu menu aksi melayang (*Quick Action Menu*) dengan opsi cepat: *Catat Pengeluaran, Catat Pemasukan, Transfer Antar Dompet, dan Tambah Kategori*.
+- **Harmonisasi Palet Warna & Splash Screen**:
+  - Palet 4 preset warna tema (*Emerald Forest, Royal Sapphire, Midnight Obsidian, Nordic Terracotta*) diadaptasi ke nuansa pastel ringan dan lapang.
+  - Splash screen pembuka kini menggunakan latar belakang terang/bersih serasi dengan tema.
+
+---
+
 ## [1.3.5] - 4 November 2026
 
 ### Persistensi Sesi Login Mobile & Dialog Pemilihan Akun Google
@@ -12,6 +325,8 @@ Dokumentasi riwayat pembaruan sistem dan perubahan aplikasi Amyoney.
 - **Dialog Pemilihan Akun Google (Select Account)**:
   - Mengonfigurasi parameter `selectAccount: true` dan `extraParams: { prompt: 'select_account' }` pada `Google.useIdTokenAuthRequest`.
   - Sistem kini menyajikan dialog *Choose an Account* (pemilih akun Google yang tersimpan di HP) alih-alih menampilkan formulir pengisian email & kata sandi secara manual.
+- **Dukungan Popup Login Google di Web**:
+  - Memperbaiki `Firebase: Error (auth/argument-error)` saat `signInWithPopup` di web lokal dengan menggunakan konfigurasi bawaan `getAuth(app)` yang otomatis menyertakan `browserPopupRedirectResolver`.
 
 ---
 

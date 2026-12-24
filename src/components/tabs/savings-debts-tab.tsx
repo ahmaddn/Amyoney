@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfirmationModal } from '@/components/money/confirmation-modal';
 import { ThemedText } from '@/components/themed-text';
@@ -106,99 +107,154 @@ export function SavingsDebtsTab() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* 1. Header & Segment Selector */}
-      <View style={[styles.headerContainer, { borderBottomColor: colors.border, backgroundColor: colors.backgroundElement }]}>
-        <View style={styles.headerTitleRow}>
-          <ThemedText style={[styles.headerTitle, { color: colors.text }]}>
-            Tabungan & Catatan Hutang
-          </ThemedText>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={segment === 'savings' ? 'Tambah Target Tabungan' : 'Tambah Catatan Hutang'}
-            style={[styles.addNewButton, { backgroundColor: colors.brandPrimary }]}
-            onPress={() => {
-              if (segment === 'savings') setIsAddGoalModalOpen(true);
-              else setIsAddDebtModalOpen(true);
-            }}
-          >
-            <Ionicons name="add" size={18} color="#FFFFFF" />
-            <ThemedText style={styles.addNewButtonText}>
-              {segment === 'savings' ? 'Target Baru' : 'Catat Hutang'}
-            </ThemedText>
-          </Pressable>
-        </View>
-
-        {/* Tab Segment Selector */}
-        <View style={[styles.segmentWrapper, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Tampilkan Tabungan Impian"
-            style={[
-              styles.segmentBtn,
-              segment === 'savings' && { backgroundColor: colors.backgroundElement, elevation: 2 },
-            ]}
-            onPress={() => setSegment('savings')}
-          >
-            <Ionicons
-              name={segment === 'savings' ? 'wallet' : 'wallet-outline'}
-              size={16}
-              color={segment === 'savings' ? colors.brandPrimary : colors.textSecondary}
-              style={{ marginRight: 6 }}
-            />
-            <ThemedText
-              style={[
-                styles.segmentText,
-                { color: segment === 'savings' ? colors.brandPrimary : colors.textSecondary, fontWeight: segment === 'savings' ? '700' : '500' },
-              ]}
-            >
-              Tabungan Impian ({savingGoals.length})
-            </ThemedText>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Tampilkan Buku Hutang & Piutang"
-            style={[
-              styles.segmentBtn,
-              segment === 'debts' && { backgroundColor: colors.backgroundElement, elevation: 2 },
-            ]}
-            onPress={() => setSegment('debts')}
-          >
-            <Ionicons
-              name={segment === 'debts' ? 'people' : 'people-outline'}
-              size={16}
-              color={segment === 'debts' ? colors.brandPrimary : colors.textSecondary}
-              style={{ marginRight: 6 }}
-            />
-            <ThemedText
-              style={[
-                styles.segmentText,
-                { color: segment === 'debts' ? colors.brandPrimary : colors.textSecondary, fontWeight: segment === 'debts' ? '700' : '500' },
-              ]}
-            >
-              Buku Hutang ({debts.filter((d) => !d.isSettled).length})
-            </ThemedText>
-          </Pressable>
-        </View>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.contentScroll} showsVerticalScrollIndicator={false}>
-        {segment === 'savings' ? (
-          <>
-            {/* Summary Banner Tabungan (Dynamic Hero) */}
-            <Animated.View entering={FadeInDown.duration(300)} style={[styles.summaryCard, { backgroundColor: colors.heroBg }]}>
-              <View style={styles.summaryLabelRow}>
-                <ThemedText style={[styles.summaryLabel, { color: colors.textSecondary }]}>TOTAL DANA DITABUNG</ThemedText>
-                <ThemedText style={[styles.summaryPercent, { color: colors.heroAccent }]}>
-                  {totalTarget > 0 ? `${Math.round((totalSaved / totalTarget) * 100)}% Tercapai` : '0%'}
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {/* 1. Header Langit Pastel Ethereal ala Kippo */}
+        <LinearGradient
+          colors={colors.headerGradient}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={styles.heroHeaderArea}
+        >
+          <View style={styles.responsiveContainer}>
+            <View style={styles.headerTitleRow}>
+              <View>
+                <ThemedText style={[styles.headerTitle, { color: colors.text }]}>
+                  Tabungan & Hutang
+                </ThemedText>
+                <ThemedText style={[styles.subText, { color: colors.textSecondary }]}>
+                  Pantau target impian dan kelola catatan piutang/hutang.
                 </ThemedText>
               </View>
-              <ThemedText style={[styles.summaryAmount, { color: colors.heroText }]}>{formatRupiah(totalSaved)}</ThemedText>
-              <ThemedText style={[styles.summarySub, { color: colors.textSecondary }]}>
-                Dari total target {formatRupiah(totalTarget)} di {savingGoals.length} pos impian
-              </ThemedText>
-            </Animated.View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={segment === 'savings' ? 'Tambah Target Tabungan' : 'Tambah Catatan Hutang'}
+                style={[styles.addNewButton, { backgroundColor: colors.brandPrimary }]}
+                onPress={() => {
+                  if (segment === 'savings') setIsAddGoalModalOpen(true);
+                  else setIsAddDebtModalOpen(true);
+                }}
+              >
+                <Ionicons name="add" size={18} color="#FFFFFF" />
+                <ThemedText style={styles.addNewButtonText}>
+                  {segment === 'savings' ? 'Target' : 'Catat'}
+                </ThemedText>
+              </Pressable>
+            </View>
 
+            {/* Tab Segment Selector */}
+            <View style={[styles.segmentWrapper, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tampilkan Tabungan Impian"
+                style={[
+                  styles.segmentBtn,
+                  segment === 'savings' && { backgroundColor: colors.backgroundElement, elevation: 2 },
+                ]}
+                onPress={() => setSegment('savings')}
+              >
+                <Ionicons
+                  name={segment === 'savings' ? 'wallet' : 'wallet-outline'}
+                  size={16}
+                  color={segment === 'savings' ? colors.brandPrimary : colors.textSecondary}
+                  style={{ marginRight: 6 }}
+                />
+                <ThemedText
+                  style={[
+                    styles.segmentText,
+                    { color: segment === 'savings' ? colors.brandPrimary : colors.textSecondary, fontWeight: segment === 'savings' ? '700' : '500' },
+                  ]}
+                >
+                  Tabungan Impian ({savingGoals.length})
+                </ThemedText>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tampilkan Buku Hutang & Piutang"
+                style={[
+                  styles.segmentBtn,
+                  segment === 'debts' && { backgroundColor: colors.backgroundElement, elevation: 2 },
+                ]}
+                onPress={() => setSegment('debts')}
+              >
+                <Ionicons
+                  name={segment === 'debts' ? 'people' : 'people-outline'}
+                  size={16}
+                  color={segment === 'debts' ? colors.brandPrimary : colors.textSecondary}
+                  style={{ marginRight: 6 }}
+                />
+                <ThemedText
+                  style={[
+                    styles.segmentText,
+                    { color: segment === 'debts' ? colors.brandPrimary : colors.textSecondary, fontWeight: segment === 'debts' ? '700' : '500' },
+                  ]}
+                >
+                  Buku Hutang ({debts.filter((d) => !d.isSettled).length})
+                </ThemedText>
+              </Pressable>
+            </View>
+
+            {segment === 'savings' ? (
+              /* Summary Banner Tabungan (Card Elegan Melayang) */
+              <Animated.View
+                entering={FadeInDown.duration(300)}
+                style={[
+                  styles.summaryCard,
+                  {
+                    backgroundColor: colors.backgroundElement,
+                    borderColor: colors.border,
+                    shadowColor: '#000000',
+                  },
+                ]}
+              >
+                <View style={styles.summaryLabelRow}>
+                  <ThemedText style={[styles.summaryLabel, { color: colors.textSecondary }]}>TOTAL DANA DITABUNG</ThemedText>
+                  <ThemedText style={[styles.summaryPercent, { color: colors.brandAccent }]}>
+                    {totalTarget > 0 ? `${Math.round((totalSaved / totalTarget) * 100)}% Tercapai` : '0%'}
+                  </ThemedText>
+                </View>
+                <ThemedText style={[styles.summaryAmount, { color: colors.text }]}>{formatRupiah(totalSaved)}</ThemedText>
+                <ThemedText style={[styles.summarySub, { color: colors.textSecondary }]}>
+                  Dari total target {formatRupiah(totalTarget)} di {savingGoals.length} pos impian
+                </ThemedText>
+              </Animated.View>
+            ) : (
+              /* Summary Buku Hutang & Piutang */
+              <View style={styles.debtSummaryRow}>
+                <View style={[styles.debtSummaryCol, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                  <View style={styles.debtIconRow}>
+                    <Ionicons name="arrow-down-circle-outline" size={18} color={colors.income} />
+                    <ThemedText style={[styles.debtSummaryLabel, { color: colors.textSecondary }]}>Piutang Teman</ThemedText>
+                  </View>
+                  <ThemedText style={[styles.debtSummaryVal, { color: colors.income }]}>
+                    {formatRupiah(totalReceivable)}
+                  </ThemedText>
+                  <ThemedText style={[styles.debtSummaryNote, { color: colors.textSecondary }]}>
+                    Akan diterima kembali
+                  </ThemedText>
+                </View>
+
+                <View style={[styles.debtSummaryCol, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                  <View style={styles.debtIconRow}>
+                    <Ionicons name="arrow-up-circle-outline" size={18} color={colors.expense} />
+                    <ThemedText style={[styles.debtSummaryLabel, { color: colors.textSecondary }]}>Hutang Saya</ThemedText>
+                  </View>
+                  <ThemedText style={[styles.debtSummaryVal, { color: colors.expense }]}>
+                    {formatRupiah(totalPayable)}
+                  </ThemedText>
+                  <ThemedText style={[styles.debtSummaryNote, { color: colors.textSecondary }]}>
+                    Wajib dibayarkan
+                  </ThemedText>
+                </View>
+              </View>
+            )}
+          </View>
+        </LinearGradient>
+
+        {/* Konten Bagian Bawah */}
+        <View style={[styles.bodyContentArea, styles.responsiveContainer]}>
+        {segment === 'savings' ? (
+          <>
             {/* List Target Tabungan */}
             {savingGoals.map((goal: SavingGoal, index: number) => {
               const progress = Math.min(100, Math.round((goal.currentAmount / goal.targetAmount) * 100)) || 0;
@@ -276,35 +332,6 @@ export function SavingsDebtsTab() {
           </>
         ) : (
           <>
-            {/* Ringkasan Buku Hutang & Piutang */}
-            <View style={styles.debtOverviewRow}>
-              <View style={[styles.debtSummaryCol, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-                <View style={styles.debtIconRow}>
-                  <Ionicons name="arrow-down-circle-outline" size={18} color={colors.income} />
-                  <ThemedText style={[styles.debtSummaryLabel, { color: colors.textSecondary }]}>Piutang Teman</ThemedText>
-                </View>
-                <ThemedText style={[styles.debtSummaryVal, { color: colors.income }]}>
-                  {formatRupiah(totalReceivable)}
-                </ThemedText>
-                <ThemedText style={[styles.debtSummaryNote, { color: colors.textSecondary }]}>
-                  Uang yang dipinjam orang
-                </ThemedText>
-              </View>
-
-              <View style={[styles.debtSummaryCol, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-                <View style={styles.debtIconRow}>
-                  <Ionicons name="arrow-up-circle-outline" size={18} color={colors.expense} />
-                  <ThemedText style={[styles.debtSummaryLabel, { color: colors.textSecondary }]}>Hutang Saya</ThemedText>
-                </View>
-                <ThemedText style={[styles.debtSummaryVal, { color: colors.expense }]}>
-                  {formatRupiah(totalPayable)}
-                </ThemedText>
-                <ThemedText style={[styles.debtSummaryNote, { color: colors.textSecondary }]}>
-                  Wajib dibayarkan
-                </ThemedText>
-              </View>
-            </View>
-
             {/* Filter Sub: Semua / Piutang / Hutang */}
             <View style={styles.subFilterRow}>
               {(['all', 'receivable', 'debt'] as const).map((f) => (
@@ -433,7 +460,8 @@ export function SavingsDebtsTab() {
             })}
           </>
         )}
-      </ScrollView>
+      </View>
+    </ScrollView>
 
       {/* MODAL TAMBAH TARGET TABUNGAN */}
       <Modal visible={isAddGoalModalOpen} transparent animationType="slide">
@@ -611,61 +639,83 @@ export function SavingsDebtsTab() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  headerContainer: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
+  scrollContent: {
+    paddingBottom: 110,
+  },
+  responsiveContainer: {
+    width: '100%',
+    maxWidth: 1040,
+    alignSelf: 'center',
+  },
+  heroHeaderArea: {
+    paddingHorizontal: 22,
+    paddingTop: 18,
+    paddingBottom: 22,
+  },
+  bodyContentArea: {
+    paddingHorizontal: 22,
+    paddingTop: 18,
   },
   headerTitleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 14,
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    fontSize: 26,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+  },
+  subText: {
+    fontSize: 13,
+    marginTop: 4,
+    lineHeight: 18,
+    fontWeight: '500',
   },
   addNewButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
   },
   addNewButtonText: {
     color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     marginLeft: 4,
   },
   segmentWrapper: {
     flexDirection: 'row',
-    borderRadius: 10,
+    borderRadius: 14,
     borderWidth: 1,
     padding: 3,
+    marginBottom: 16,
   },
   segmentBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
-    borderRadius: 8,
+    paddingVertical: 9,
+    borderRadius: 11,
   },
   segmentText: {
     fontSize: 12,
   },
-  contentScroll: {
-    padding: 16,
-    paddingBottom: 40,
-  },
   summaryCard: {
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 16,
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
+    elevation: 3,
   },
   summaryLabelRow: {
     flexDirection: 'row',
@@ -673,32 +723,53 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   summaryLabel: {
-    color: 'rgba(255,255,255,0.7)',
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: 0.5,
   },
   summaryPercent: {
-    color: '#C9F36A',
     fontSize: 12,
     fontWeight: '700',
   },
   summaryAmount: {
-    color: '#FFFFFF',
-    fontSize: 24,
+    fontSize: 30,
     fontWeight: '800',
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
     marginBottom: 4,
+    fontVariant: ['tabular-nums'],
   },
   summarySub: {
-    color: 'rgba(255,255,255,0.75)',
     fontSize: 12,
+    fontWeight: '500',
+  },
+  debtSummaryRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  debtOverviewRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 14,
+  },
+  debtSummaryCol: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
   },
   itemCard: {
-    borderRadius: 14,
+    borderRadius: 22,
     borderWidth: 1,
-    padding: 14,
-    marginBottom: 12,
+    padding: 16,
+    marginBottom: 14,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
   },
   goalHeaderRow: {
     flexDirection: 'row',
@@ -774,17 +845,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  debtOverviewRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 14,
-  },
-  debtSummaryCol: {
-    flex: 1,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
   },
   debtIconRow: {
     flexDirection: 'row',
