@@ -11,20 +11,22 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/9add902a-4521-4ec4-b4fa-68ad37d58677"
+      "url": "https://u.expo.dev/63a7966e-e5b0-49da-a0bb-e0462e55a729",
+      "enabled": true,
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0
     },
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/app-icons/ios-forest.png"
     },
     "android": {
       "package": "com.company.amyoney",
-      "versionCode": 6,
+      "versionCode": 7,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#173D32",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/app-icons/foreground-forest.png",
+        "monochromeImage": "./assets/images/app-icons/monochrome-forest.png"
       },
       "intentFilters": [
         {
@@ -34,7 +36,10 @@
               "scheme": "com.googleusercontent.apps.794729862927-gf1k589o40asbs9m7f0128pp4590fjsa"
             }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ],
       "predictiveBackGestureEnabled": false,
@@ -50,6 +55,7 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "./plugins/with-preset-splash-screen.js",
       [
         "expo-camera",
         {
@@ -68,13 +74,45 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#133E2D",
+          "backgroundColor": "#D8F3E5",
           "image": "./assets/images/icon.png",
-          "imageWidth": 120,
-          "resizeMode": "contain"
+          "imageWidth": 88,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#09231B"
+          }
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "@bsky.app/expo-dynamic-app-icon",
+        {
+          "sapphire": {
+            "ios": "./assets/images/app-icons/ios-sapphire.png",
+            "android": {
+              "foregroundImage": "./assets/images/app-icons/foreground-sapphire.png",
+              "backgroundColor": "#0F2847",
+              "monochromeImage": "./assets/images/app-icons/monochrome-sapphire.png"
+            }
+          },
+          "obsidian": {
+            "ios": "./assets/images/app-icons/ios-obsidian.png",
+            "android": {
+              "foregroundImage": "./assets/images/app-icons/foreground-obsidian.png",
+              "backgroundColor": "#12161A",
+              "monochromeImage": "./assets/images/app-icons/monochrome-obsidian.png"
+            }
+          },
+          "terracotta": {
+            "ios": "./assets/images/app-icons/ios-terracotta.png",
+            "android": {
+              "foregroundImage": "./assets/images/app-icons/foreground-terracotta.png",
+              "backgroundColor": "#3B2219",
+              "monochromeImage": "./assets/images/app-icons/monochrome-terracotta.png"
+            }
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
@@ -91,8 +129,9 @@
         }
       },
       "eas": {
-        "projectId": "9add902a-4521-4ec4-b4fa-68ad37d58677"
+        "projectId": "63a7966e-e5b0-49da-a0bb-e0462e55a729"
       }
-    }
+    },
+    "owner": "mymichi_2007"
   }
 }

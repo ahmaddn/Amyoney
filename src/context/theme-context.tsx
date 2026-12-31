@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppThemeColors, ColorPreset, Colors, PalettePresets } from '@/constants/theme';
 import { FAVICON_DATA_URIS } from '@/constants/favicons';
 import { CurrencyCode, setActiveCurrency as setGlobalCurrency } from '@/utils/format';
+import { syncAppIconToPreset } from '@/utils/app-icon';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -155,6 +156,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     updateWebFaviconAndTheme(colorPreset);
   }, [colorPreset, updateWebFaviconAndTheme]);
+
+  // Samakan ikon aplikasi di Home Screen dengan preset warna yang tersimpan/aktif.
+  useEffect(() => {
+    if (!isThemeLoaded) return;
+    syncAppIconToPreset(colorPreset);
+  }, [colorPreset, isThemeLoaded]);
 
   const setColorPreset = (preset: ColorPreset) => {
     setColorPresetState(preset);

@@ -20,6 +20,7 @@ import { useAppTheme } from '@/context/theme-context';
 import { useMoneyData } from '@/hooks/use-money-data';
 import { Transaction, TransactionType } from '@/types/money';
 import { formatDateIndo, formatRupiah } from '@/utils/format';
+import { parseLocalDate } from '@/utils/budget';
 
 type FilterType = 'all' | TransactionType;
 type GroupMode = 'all' | 'daily' | 'monthly';
@@ -117,7 +118,7 @@ export function TransactionsTab() {
         let monthLabel = monthKey;
         try {
           if (tx.date) {
-            const d = new Date(tx.date);
+            const d = parseLocalDate(tx.date);
             monthLabel = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(d);
           }
         } catch {

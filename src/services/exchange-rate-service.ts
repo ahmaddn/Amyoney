@@ -5,17 +5,15 @@ export type CurrencyCode = 'IDR' | 'USD' | 'EUR' | 'SGD' | 'JPY';
 const RATES_STORAGE_KEY = '@amyoney_exchange_rates';
 const RATES_TIMESTAMP_KEY = '@amyoney_exchange_rates_timestamp';
 
-// Kurs default fallback berbasis 1 unit mata uang asing = sekian IDR (dan dihitung 1 IDR = sekian mata uang)
-// Contoh: 1 USD ~ 16.200 IDR -> 1 IDR = 1 / 16200 USD
-const DEFAULT_RATES_FROM_IDR: Record<CurrencyCode, number> = {
-  IDR: 1,
-  USD: 1 / 16250,
-  EUR: 1 / 17650,
-  SGD: 1 / 12250,
-  JPY: 1 / 106,
-};
+// Kurs hanya berasal dari cache hasil ambil data live. Tidak ada kurs karangan
+// yang dipakai saat API gagal; bila kurs belum tersedia, nominal tetap ditampilkan dalam IDR.
+const CURRENCY_CODES: CurrencyCode[] = ['IDR', 'USD', 'EUR', 'SGD', 'JPY'];
 
-let memoryRates: Record<CurrencyCode, number> = { ...DEFAULT_RATES_FROM_IDR };
+function isValidRate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+let memoryRates: Partial<Record<CurrencyCode, number>> = { IDR: 1 };
 
 export const exchangeRateService = {
   /**
@@ -26,7 +24,15 @@ export const exchangeRateService = {
       const cached = await AsyncStorage.getItem(RATES_STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        memoryRates = { ...DEFAULT_RATES_FROM_IDR, ...parsed };
+        if (parsed && typeof parsed === 'object') {
+          const next: Partial<Record<CurrencyCode, number>> = { IDR: 1 };
+          for (const code of CURRENCY_CODES) {
+            if (code !== 'IDR' && isValidRate(parsed[code])) {
+              next[code] = parsed[code];
+            }
+          }
+          memoryRates = next;
+        }
       }
       // Otomatis fetch pembaruan kurs live dari API publik
       this.fetchLiveRates().catch(() => {});
@@ -38,7 +44,7 @@ export const exchangeRateService = {
   /**
    * Ambil kurs nilai tukar live terbaru dari API publik (Frankfurter / Open Exchange)
    */
-  async fetchLiveRates(): Promise<Record<CurrencyCode, number>> {
+  async fetchLiveRates(): Promise<Partial<Record<CurrencyCode, number>>> {
     try {
       // Cek timestamp cache agar tidak spam API (update tiap 1 jam sekali)
       const lastFetchStr = await AsyncStorage.getItem(RATES_TIMESTAMP_KEY);
@@ -52,44 +58,50 @@ export const exchangeRateService = {
       if (!response.ok) throw new Error('Failed to fetch live rates');
       const data = await response.json();
 
-      if (data && data.rates && data.rates.IDR) {
-        const usdToIdr = data.rates.IDR; // misal 16200
-        const usdToEur = data.rates.EUR || 0.92;
-        const usdToSgd = data.rates.SGD || 1.33;
-        const usdToJpy = data.rates.JPY || 153;
-
-        const updated: Record<CurrencyCode, number> = {
+      if (data && data.rates && isValidRate(data.rates.IDR)) {
+        const usdToIdr = data.rates.IDR;
+        const updated: Partial<Record<CurrencyCode, number>> = {
           IDR: 1,
           USD: 1 / usdToIdr,
-          EUR: usdToEur / usdToIdr,
-          SGD: usdToSgd / usdToIdr,
-          JPY: usdToJpy / usdToIdr,
         };
+        if (isValidRate(data.rates.EUR)) updated.EUR = data.rates.EUR / usdToIdr;
+        if (isValidRate(data.rates.SGD)) updated.SGD = data.rates.SGD / usdToIdr;
+        if (isValidRate(data.rates.JPY)) updated.JPY = data.rates.JPY / usdToIdr;
 
         memoryRates = updated;
         await AsyncStorage.setItem(RATES_STORAGE_KEY, JSON.stringify(updated));
         await AsyncStorage.setItem(RATES_TIMESTAMP_KEY, String(now));
       }
-    } catch (err) {
-      // Fallback ke cache atau default jika offline/error
+    } catch {
+      // Offline/gagal: pakai cache terakhir bila ada, tanpa kurs karangan.
     }
     return memoryRates;
   },
 
   /**
-   * Dapatkan kurs saat ini dari memori
+   * Apakah kurs untuk mata uang ini tersedia dari data live/cache.
    */
-  getRate(targetCurrency: CurrencyCode): number {
-    return memoryRates[targetCurrency] || DEFAULT_RATES_FROM_IDR[targetCurrency] || 1;
+  hasRate(targetCurrency: CurrencyCode): boolean {
+    return targetCurrency === 'IDR' || isValidRate(memoryRates[targetCurrency]);
   },
 
   /**
-   * Konversi nominal dasar (IDR) ke mata uang target
+   * Dapatkan kurs saat ini dari memori. Null jika belum tersedia.
+   */
+  getRate(targetCurrency: CurrencyCode): number | null {
+    if (targetCurrency === 'IDR') return 1;
+    const rate = memoryRates[targetCurrency];
+    return isValidRate(rate) ? rate : null;
+  },
+
+  /**
+   * Konversi nominal dasar (IDR) ke mata uang target. Jika kurs belum tersedia,
+   * kembalikan nominal asli (IDR) agar tidak menampilkan angka hasil kurs palsu.
    */
   convertFromIDR(amountInIDR: number, targetCurrency: CurrencyCode): number {
     if (targetCurrency === 'IDR') return amountInIDR;
     const rate = this.getRate(targetCurrency);
-    return amountInIDR * rate;
+    return rate == null ? amountInIDR : amountInIDR * rate;
   },
 };
 

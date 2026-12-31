@@ -5,6 +5,7 @@ import { hapticService } from '@/services/haptic-service';
 import { receiptScannerService } from '@/services/receipt-scanner-service';
 import { Category, TransactionType, Wallet } from '@/types/money';
 import { formatRupiah } from '@/utils/format';
+import { addDays, getTodayDateString } from '@/utils/budget';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import {
@@ -66,49 +67,28 @@ export function AddTransactionModal({
   const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
   const [isWalletPickerOpen, setIsWalletPickerOpen] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
-
-  // Auto scan jika dipicu dari aksi pindai struk
-  useEffect(() => {
-    if (visible && autoScan) {
-      const timer = setTimeout(() => {
-        handleScanReceipt(true);
-      }, 350);
-      return () => clearTimeout(timer);
-    }
-  }, [visible, autoScan]);
-
-  // Inisialisasi walletId & categoryId secara dinamis
-  useEffect(() => {
-    if (visible) {
-      if (wallets.length > 0 && !walletId) {
-        const defaultW = wallets.find((w) => w.isDefault && w.isActive !== false) || wallets.find((w) => w.isActive !== false) || wallets[0];
-        setWalletId(defaultW?.id || '');
-      }
-      if (wallets.length > 1 && !toWalletId) {
-        const secondW = wallets.find((w) => w.id !== walletId && w.isActive !== false) || wallets[1];
-        setToWalletId(secondW?.id || '');
-      }
-      const validCategories = categories.filter((c) => c.type === type);
-      if (validCategories.length > 0 && !categoryId) {
-        setCategoryId(validCategories[0].id);
-      }
-    }
-  }, [visible, wallets, categories, type, walletId, toWalletId, categoryId]);
-
-  // Sesuaikan categoryId saat tipe berubah
-  useEffect(() => {
-    const validCats = categories.filter((c) => c.type === type);
-    if (validCats.length > 0) {
-      if (!categoryId || !validCats.some((c) => c.id === categoryId)) {
-        setCategoryId(validCats[0].id);
-      }
-    }
-  }, [type, categories]);
+  const [selectedDate, setSelectedDate] = useState(() => getTodayDateString());
 
   const filteredCategories = categories.filter((c) => c.type === type);
-  const activeWallet = wallets.find((w) => w.id === walletId) || wallets[0];
-  const activeToWallet = wallets.find((w) => w.id === toWalletId) || wallets[1];
+  // Nilai efektif selalu valid tanpa perlu setState di dalam effect.
+  const effectiveCategoryId =
+    categoryId && filteredCategories.some((c) => c.id === categoryId)
+      ? categoryId
+      : filteredCategories[0]?.id || '';
+
+  const activeWallet =
+    wallets.find((w) => w.id === walletId) ||
+    wallets.find((w) => w.isDefault && w.isActive !== false) ||
+    wallets.find((w) => w.isActive !== false) ||
+    wallets[0];
+  const effectiveWalletId = activeWallet?.id || '';
+
+  const defaultToWallet =
+    wallets.find((w) => w.id !== effectiveWalletId && w.isActive !== false) ||
+    wallets.find((w) => w.id !== effectiveWalletId) ||
+    wallets[1];
+  const activeToWallet = wallets.find((w) => w.id === toWalletId) || defaultToWallet;
+  const effectiveToWalletId = activeToWallet?.id || '';
 
   const handleScanReceipt = async (useCamera: boolean = false) => {
     if (!user || isGuest) {
@@ -142,6 +122,17 @@ export function AddTransactionModal({
     }
   };
 
+  // Auto scan jika dipicu dari aksi pindai struk (didefinisikan setelah handleScanReceipt)
+  useEffect(() => {
+    if (visible && autoScan) {
+      const timer = setTimeout(() => {
+        handleScanReceipt(true);
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, autoScan]);
+
   // Handler Keypad Angka Bawaan
   const handleKeypadPress = (val: string) => {
     hapticService.light();
@@ -169,19 +160,19 @@ export function AddTransactionModal({
       setErrorMessage('Masukkan nominal angka');
       return;
     }
-    const activeWalletId = walletId || wallets[0]?.id;
+    const activeWalletId = effectiveWalletId || wallets[0]?.id;
     if (!activeWalletId) {
       hapticService.warning();
-      setErrorMessage('Pilih dompet');
+      setErrorMessage('Belum ada rekening atau dompet. Tambahkan dulu lewat kartu Saldo Keseluruhan di Beranda.');
       return;
     }
-    if (type === 'transfer' && activeWalletId === toWalletId) {
+    if (type === 'transfer' && activeWalletId === effectiveToWalletId) {
       hapticService.warning();
       setErrorMessage('Dompet tujuan harus berbeda');
       return;
     }
 
-    const activeCategoryId = type !== 'transfer' ? (categoryId || filteredCategories[0]?.id) : undefined;
+    const activeCategoryId = type !== 'transfer' ? effectiveCategoryId || undefined : undefined;
 
     setErrorMessage('');
 
@@ -194,7 +185,7 @@ export function AddTransactionModal({
       type,
       date: selectedDate,
       walletId: activeWalletId,
-      toWalletId: type === 'transfer' ? toWalletId : undefined,
+      toWalletId: type === 'transfer' ? effectiveToWalletId : undefined,
       categoryId: activeCategoryId,
       note: note.trim() || undefined,
     });
@@ -204,7 +195,8 @@ export function AddTransactionModal({
     onClose();
   };
 
-  const isToday = selectedDate === new Date().toISOString().slice(0, 10);
+  const todayDate = getTodayDateString();
+  const isToday = selectedDate === todayDate;
   const formattedDisplayAmount = amountStr ? formatRupiah(parseInt(amountStr, 10) || 0, currency) : '0';
 
   return (
@@ -340,7 +332,7 @@ export function AddTransactionModal({
               <View style={styles.categoryHorizontalSection}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryHorizontalScroll}>
                   {filteredCategories.map((c) => {
-                    const isSelected = (categoryId || filteredCategories[0]?.id) === c.id;
+                    const isSelected = effectiveCategoryId === c.id;
                     const iconName = c.icon || (type === 'expense' ? 'cart-outline' : 'cash-outline');
                     return (
                       <Pressable
@@ -395,13 +387,13 @@ export function AddTransactionModal({
                           style={[
                             styles.transferWalletChip,
                             {
-                              backgroundColor: walletId === w.id ? colors.brandPrimary : colors.backgroundElement,
-                              borderColor: walletId === w.id ? colors.brandPrimary : colors.border,
+                              backgroundColor: effectiveWalletId === w.id ? colors.brandPrimary : colors.backgroundElement,
+                              borderColor: effectiveWalletId === w.id ? colors.brandPrimary : colors.border,
                             },
                           ]}
                           onPress={() => setWalletId(w.id)}
                         >
-                          <ThemedText style={[styles.transferWalletText, { color: walletId === w.id ? '#FFFFFF' : colors.text }]}>
+                          <ThemedText style={[styles.transferWalletText, { color: effectiveWalletId === w.id ? '#FFFFFF' : colors.text }]}>
                             {w.name}
                           </ThemedText>
                         </Pressable>
@@ -418,13 +410,13 @@ export function AddTransactionModal({
                           style={[
                             styles.transferWalletChip,
                             {
-                              backgroundColor: toWalletId === w.id ? colors.brandPrimary : colors.backgroundElement,
-                              borderColor: toWalletId === w.id ? colors.brandPrimary : colors.border,
+                              backgroundColor: effectiveToWalletId === w.id ? colors.brandPrimary : colors.backgroundElement,
+                              borderColor: effectiveToWalletId === w.id ? colors.brandPrimary : colors.border,
                             },
                           ]}
                           onPress={() => setToWalletId(w.id)}
                         >
-                          <ThemedText style={[styles.transferWalletText, { color: toWalletId === w.id ? '#FFFFFF' : colors.text }]}>
+                          <ThemedText style={[styles.transferWalletText, { color: effectiveToWalletId === w.id ? '#FFFFFF' : colors.text }]}>
                             {w.name}
                           </ThemedText>
                         </Pressable>
@@ -464,6 +456,10 @@ export function AddTransactionModal({
             {errorMessage ? (
               <ThemedText style={[styles.errorMsgText, { color: colors.expense }]}>
                 {errorMessage}
+              </ThemedText>
+            ) : wallets.length === 0 ? (
+              <ThemedText style={[styles.errorMsgText, { color: colors.textSecondary }]}>
+                Belum ada rekening atau dompet. Tambahkan dulu lewat kartu Saldo Keseluruhan di Beranda.
               </ThemedText>
             ) : null}
 
@@ -569,7 +565,7 @@ export function AddTransactionModal({
               Pilih Sumber Dompet
             </ThemedText>
             {wallets.map((w) => {
-              const isSelected = walletId === w.id;
+              const isSelected = effectiveWalletId === w.id;
               return (
                 <Pressable
                   key={w.id}
@@ -605,14 +601,14 @@ export function AddTransactionModal({
               Pilih Tanggal Transaksi
             </ThemedText>
             {[
-              { label: 'Hari Ini', val: new Date().toISOString().slice(0, 10) },
+              { label: 'Hari Ini', val: todayDate },
               {
                 label: 'Kemarin',
-                val: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+                val: addDays(todayDate, -1),
               },
               {
                 label: '2 Hari Lalu',
-                val: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString().slice(0, 10),
+                val: addDays(todayDate, -2),
               },
             ].map((d) => (
               <Pressable
@@ -641,7 +637,7 @@ export function AddTransactionModal({
           visible={isCategoryPickerOpen}
           type={type}
           categories={categories}
-          selectedCategoryId={categoryId}
+          selectedCategoryId={effectiveCategoryId}
           onSelectCategory={(id) => setCategoryId(id)}
           onAddCategory={async (newCat) => {
             if (onAddCategory) {

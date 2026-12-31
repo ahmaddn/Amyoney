@@ -5,9 +5,38 @@ import { EXPANDED_DEFAULT_EXPENSES, EXPANDED_DEFAULT_INCOMES } from '@/constants
 
 const DB_NAME = 'amyoney.db';
 
-let dbInstance: SQLite.SQLiteDatabase | null = null;
+let databaseScope = 'guest';
+const dbInstances = new Map<string, SQLite.SQLiteDatabase>();
+const dbPromises = new Map<string, Promise<SQLite.SQLiteDatabase>>();
+const initPromises = new Map<string, Promise<void>>();
 
-// Mock storage untuk web jika expo-sqlite web fallback diperlukan
+/** Pisahkan penyimpanan lokal per pengguna agar data antar akun tidak tercampur. */
+export function setDatabaseScope(scope: string) {
+  databaseScope = scope && scope.trim() ? scope.trim() : 'guest';
+}
+
+export function getCurrentDatabaseScope(): string {
+  return databaseScope;
+}
+
+// Antrean global agar operasi tulis/sinkronisasi tidak saling bertabrakan.
+let writeChain: Promise<unknown> = Promise.resolve();
+export function withDbLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = writeChain.then(task, task);
+  writeChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+function getScopedDatabaseName(): string {
+  if (databaseScope === 'guest') return DB_NAME;
+  const safeScope = databaseScope.replace(/[^a-zA-Z0-9_]/g, '_');
+  return `amyoney_${safeScope}.db`;
+}
+
+// Penyimpanan memori cadangan bila SQLite tidak tersedia
 const memoryStorage = {
   wallets: [] as Wallet[],
   categories: [] as Category[],
@@ -21,17 +50,43 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase | null> {
   if (Platform.OS === 'web') {
     return null;
   }
-  if (!dbInstance) {
-    dbInstance = await SQLite.openDatabaseAsync(DB_NAME);
+  const name = getScopedDatabaseName();
+  const existing = dbInstances.get(name);
+  if (existing) return existing;
+  let pending = dbPromises.get(name);
+  if (!pending) {
+    pending = SQLite.openDatabaseAsync(name).then((instance) => {
+      dbInstances.set(name, instance);
+      return instance;
+    });
+    dbPromises.set(name, pending);
   }
-  return dbInstance;
+  try {
+    return await pending;
+  } catch (err) {
+    dbPromises.delete(name);
+    throw err;
+  }
 }
 
+// Inisialisasi dijalankan sekali per nama database dan ditunggu oleh semua pemanggil.
 export async function initDatabase(): Promise<void> {
+  const key = getScopedDatabaseName();
+  let pending = initPromises.get(key);
+  if (!pending) {
+    pending = initDatabaseOnce().catch((err) => {
+      initPromises.delete(key);
+      throw err;
+    });
+    initPromises.set(key, pending);
+  }
+  await pending;
+}
+
+async function initDatabaseOnce(): Promise<void> {
   const db = await getDatabase();
   if (!db) {
-    // Inisialisasi mock storage di web jika browser
-    if (memoryStorage.wallets.length === 0) {
+    if (memoryStorage.categories.length === 0) {
       seedDefaultDataInMemory();
     }
     return;
@@ -116,6 +171,20 @@ export async function initDatabase(): Promise<void> {
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_outbox (
+      id TEXT PRIMARY KEY NOT NULL,
+      entity TEXT NOT NULL,
+      op TEXT NOT NULL,
+      recordId TEXT NOT NULL,
+      payload TEXT,
+      createdAt TEXT NOT NULL
+    );
   `);
 
   // Migrasi untuk database yang sudah ada sebelum kolom baru ditambahkan
@@ -125,22 +194,84 @@ export async function initDatabase(): Promise<void> {
   try {
     await db.execAsync('ALTER TABLE budget_plans ADD COLUMN archived INTEGER DEFAULT 0;');
   } catch {}
+  try {
+    await db.execAsync('ALTER TABLE wallets ADD COLUMN isActive INTEGER DEFAULT 1;');
+  } catch {}
 
-  // Cek apakah data awal sudah ada
-  const walletCheck = await db.getFirstAsync<{ count: number }>('SELECT count(*) as count FROM wallets;');
-  if (!walletCheck || walletCheck.count === 0) {
-    await seedDefaultData(db);
+  // Hanya bersihkan dompet contoh bawaan lama yang benar-benar tidak dipakai:
+  // saldo 0 dan tidak punya transaksi. Dompet dengan saldo atau transaksi nyata tetap aman.
+  await db.runAsync(
+    `DELETE FROM wallets
+     WHERE id IN ('w_cash', 'w_bank', 'w_ewallet')
+       AND balance = 0
+       AND id NOT IN (SELECT walletId FROM transactions)
+       AND id NOT IN (SELECT toWalletId FROM transactions WHERE toWalletId IS NOT NULL);`
+  );
+
+  // Data awal hanya kategori default dengan pagu 0. Tidak ada dompet, transaksi,
+  // tabungan, hutang, atau anggaran contoh yang dibuat otomatis.
+  const categoryCheck = await db.getFirstAsync<{ count: number }>('SELECT count(*) as count FROM categories;');
+  if (!categoryCheck || categoryCheck.count === 0) {
+    await seedDefaultCategories(db);
+  }
+
+  // Saat pertama kali akun memakai database terpisah, salin tabungan & hutang lokal
+  // dari database lama SEKALI agar data nyata pengguna tidak hilang setelah pembaruan
+  // dan tidak tersalin ke akun lain di perangkat yang sama.
+  if (databaseScope !== 'guest') {
+    try {
+      if (getScopedDatabaseName() !== DB_NAME) {
+        let legacy = dbInstances.get(DB_NAME);
+        let closeLegacy = false;
+        if (!legacy) {
+          legacy = await SQLite.openDatabaseAsync(DB_NAME);
+          closeLegacy = true;
+        }
+        await legacy.execAsync(
+          'CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);'
+        );
+        const claimed = await legacy.getFirstAsync<{ value: string }>(
+          "SELECT value FROM app_meta WHERE key = 'legacy_local_claimed';"
+        );
+        if (!claimed) {
+          const legacyGoals = await legacy.getAllAsync<any>('SELECT * FROM saving_goals;').catch(() => []);
+          const legacyDebts = await legacy.getAllAsync<any>('SELECT * FROM debts;').catch(() => []);
+          if (legacyGoals.length > 0 || legacyDebts.length > 0) {
+            await db.withTransactionAsync(async () => {
+              for (const g of legacyGoals) {
+                await db.runAsync(
+                  `INSERT OR IGNORE INTO saving_goals (id, name, targetAmount, currentAmount, targetDate, color, icon, updatedAt)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+                  [g.id, g.name, g.targetAmount, g.currentAmount || 0, g.targetDate || null, g.color || '#10B981', g.icon || 'star', g.updatedAt]
+                );
+              }
+              for (const d of legacyDebts) {
+                await db.runAsync(
+                  `INSERT OR IGNORE INTO debts (id, personName, amount, remainingAmount, type, dueDate, note, isSettled, createdAt, updatedAt)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+                  [d.id, d.personName, d.amount, d.remainingAmount, d.type, d.dueDate || null, d.note || null, d.isSettled ? 1 : 0, d.createdAt, d.updatedAt]
+                );
+              }
+            });
+          }
+          await legacy.runAsync(
+            "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('legacy_local_claimed', ?);",
+            [databaseScope]
+          );
+        }
+        if (closeLegacy) {
+          await legacy.closeAsync().catch(() => {});
+        }
+      }
+    } catch {
+      // Lewati migrasi bila database lama belum ada atau rusak.
+    }
   }
 }
 
 function seedDefaultDataInMemory() {
   const now = new Date().toISOString();
-  memoryStorage.wallets = [
-    { id: 'w_cash', name: 'Uang Tunai', type: 'cash', balance: 0, color: '#10B981', isDefault: true, updatedAt: now },
-    { id: 'w_bank', name: 'Rekening Bank Utama', type: 'bank', balance: 0, color: '#3B82F6', isDefault: false, updatedAt: now },
-    { id: 'w_ewallet', name: 'Dompet Digital', type: 'ewallet', balance: 0, color: '#F59E0B', isDefault: false, updatedAt: now },
-  ];
-
+  memoryStorage.wallets = [];
   const cats: Category[] = [];
   EXPANDED_DEFAULT_EXPENSES.forEach((def, idx) => {
     cats.push({
@@ -170,17 +301,9 @@ function seedDefaultDataInMemory() {
   memoryStorage.debts = [];
 }
 
-async function seedDefaultData(db: SQLite.SQLiteDatabase) {
+async function seedDefaultCategories(db: SQLite.SQLiteDatabase) {
   const now = new Date().toISOString();
   await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      `INSERT INTO wallets (id, name, type, balance, color, isDefault, updatedAt) VALUES
-        ('w_cash', 'Uang Tunai', 'cash', 0, '#10B981', 1, ?),
-        ('w_bank', 'Rekening Bank Utama', 'bank', 0, '#3B82F6', 0, ?),
-        ('w_ewallet', 'Dompet Digital', 'ewallet', 0, '#F59E0B', 0, ?);`,
-      [now, now, now]
-    );
-
     for (let i = 0; i < EXPANDED_DEFAULT_EXPENSES.length; i++) {
       const def = EXPANDED_DEFAULT_EXPENSES[i];
       await db.runAsync(
@@ -199,15 +322,191 @@ async function seedDefaultData(db: SQLite.SQLiteDatabase) {
   });
 }
 
+export type SyncEntity =
+  | 'wallets'
+  | 'categories'
+  | 'transactions'
+  | 'budget_plans'
+  | 'saving_goals'
+  | 'debts';
+
+export interface OutboxEntry {
+  id: string;
+  entity: SyncEntity;
+  op: 'upsert' | 'delete';
+  recordId: string;
+  payload: string;
+  createdAt: string;
+}
+
+interface EntityConfig {
+  table: string;
+  columns: string[];
+  upsertSql: string;
+  toValues: (item: any) => any[];
+}
+
+function buildUpsertSql(table: string, columns: string[]): string {
+  const insertCols = columns.join(', ');
+  const placeholders = columns.map(() => '?').join(', ');
+  const updates = columns
+    .filter((c) => c !== 'id' && c !== 'createdAt')
+    .map((c) => `${c} = excluded.${c}`)
+    .join(', ');
+  return `INSERT INTO ${table} (${insertCols}) VALUES (${placeholders})
+    ON CONFLICT(id) DO UPDATE SET ${updates}
+    WHERE excluded.updatedAt >= ${table}.updatedAt;`;
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+const CLOUD_ENTITIES: Record<SyncEntity, EntityConfig> = {
+  wallets: {
+    table: 'wallets',
+    columns: ['id', 'name', 'type', 'balance', 'color', 'isDefault', 'isActive', 'updatedAt'],
+    upsertSql: buildUpsertSql('wallets', ['id', 'name', 'type', 'balance', 'color', 'isDefault', 'isActive', 'updatedAt']),
+    toValues: (w) => [
+      w.id,
+      w.name ?? '',
+      w.type ?? 'other',
+      Number(w.balance) || 0,
+      w.color ?? null,
+      w.isDefault ? 1 : 0,
+      w.isActive === false ? 0 : 1,
+      w.updatedAt || nowIso(),
+    ],
+  },
+  categories: {
+    table: 'categories',
+    columns: ['id', 'name', 'type', 'icon', 'color', 'monthlyBudget', 'updatedAt'],
+    upsertSql: buildUpsertSql('categories', ['id', 'name', 'type', 'icon', 'color', 'monthlyBudget', 'updatedAt']),
+    toValues: (c) => [
+      c.id,
+      c.name ?? '',
+      c.type ?? 'expense',
+      c.icon ?? null,
+      c.color ?? null,
+      Number(c.monthlyBudget) || 0,
+      c.updatedAt || nowIso(),
+    ],
+  },
+  transactions: {
+    table: 'transactions',
+    columns: [
+      'id', 'amount', 'type', 'date', 'categoryId', 'walletId', 'toWalletId',
+      'note', 'createdAt', 'updatedAt', 'syncedToFirebase',
+    ],
+    upsertSql: buildUpsertSql('transactions', [
+      'id', 'amount', 'type', 'date', 'categoryId', 'walletId', 'toWalletId',
+      'note', 'createdAt', 'updatedAt', 'syncedToFirebase',
+    ]),
+    toValues: (t) => [
+      t.id,
+      Number(t.amount) || 0,
+      t.type ?? 'expense',
+      t.date ?? '',
+      t.categoryId ?? null,
+      t.walletId ?? '',
+      t.toWalletId ?? null,
+      t.note ?? null,
+      t.createdAt || t.updatedAt || nowIso(),
+      t.updatedAt || nowIso(),
+      1,
+    ],
+  },
+  saving_goals: {
+    table: 'saving_goals',
+    columns: ['id', 'name', 'targetAmount', 'currentAmount', 'targetDate', 'color', 'icon', 'updatedAt'],
+    upsertSql: buildUpsertSql('saving_goals', ['id', 'name', 'targetAmount', 'currentAmount', 'targetDate', 'color', 'icon', 'updatedAt']),
+    toValues: (g) => [
+      g.id,
+      g.name ?? '',
+      Number(g.targetAmount) || 0,
+      Number(g.currentAmount) || 0,
+      g.targetDate ?? null,
+      g.color ?? null,
+      g.icon ?? null,
+      g.updatedAt || nowIso(),
+    ],
+  },
+  debts: {
+    table: 'debts',
+    columns: ['id', 'personName', 'amount', 'remainingAmount', 'type', 'dueDate', 'note', 'isSettled', 'createdAt', 'updatedAt'],
+    upsertSql: buildUpsertSql('debts', ['id', 'personName', 'amount', 'remainingAmount', 'type', 'dueDate', 'note', 'isSettled', 'createdAt', 'updatedAt']),
+    toValues: (d) => [
+      d.id,
+      d.personName ?? '',
+      Number(d.amount) || 0,
+      Number(d.remainingAmount) || 0,
+      d.type ?? 'debt',
+      d.dueDate ?? null,
+      d.note ?? null,
+      d.isSettled ? 1 : 0,
+      d.createdAt || d.updatedAt || nowIso(),
+      d.updatedAt || nowIso(),
+    ],
+  },
+  budget_plans: {
+    table: 'budget_plans',
+    columns: [
+      'id', 'name', 'description', 'periodType', 'totalBudget', 'startDate', 'endDate',
+      'durationDays', 'isActive', 'archived', 'allocationsJson', 'createdAt', 'updatedAt',
+    ],
+    upsertSql: buildUpsertSql('budget_plans', [
+      'id', 'name', 'description', 'periodType', 'totalBudget', 'startDate', 'endDate',
+      'durationDays', 'isActive', 'archived', 'allocationsJson', 'createdAt', 'updatedAt',
+    ]),
+    toValues: (p) => [
+      p.id,
+      p.name ?? '',
+      p.description ?? null,
+      p.periodType ?? 'monthly',
+      Number(p.totalBudget) || 0,
+      p.startDate ?? '',
+      p.endDate ?? '',
+      Number(p.durationDays) || 1,
+      p.isActive ? 1 : 0,
+      p.archived ? 1 : 0,
+      JSON.stringify(p.allocations || {}),
+      p.createdAt || p.updatedAt || nowIso(),
+      p.updatedAt || nowIso(),
+    ],
+  },
+};
+
+const MEMORY_KEYS: Record<SyncEntity, keyof typeof memoryStorage> = {
+  wallets: 'wallets',
+  categories: 'categories',
+  transactions: 'transactions',
+  budget_plans: 'budgetPlans',
+  saving_goals: 'savingGoals',
+  debts: 'debts',
+};
+
+const memoryOutbox = new Map<string, OutboxEntry>();
+
+function computePending(ops: { op: string; recordId: string }[]) {
+  const lastOp = new Map<string, string>();
+  for (const op of ops) {
+    if (op.recordId) lastOp.set(op.recordId, op.op);
+  }
+  const upserts = new Set<string>();
+  const deletes = new Set<string>();
+  lastOp.forEach((op, id) => {
+    if (op === 'delete') deletes.add(id);
+    else upserts.add(id);
+  });
+  return { upserts, deletes };
+}
+
 // Repository Operasi
-export const dbRepository = {
+const repository = {
   // Wallets
   async getWallets(): Promise<Wallet[]> {
     const db = await getDatabase();
     if (!db) return [...memoryStorage.wallets];
-    try {
-      await db.execAsync('ALTER TABLE wallets ADD COLUMN isActive INTEGER DEFAULT 1;');
-    } catch {}
     const rows = await db.getAllAsync<any>('SELECT * FROM wallets ORDER BY isDefault DESC, name ASC;');
     return rows.map((r) => ({
       ...r,
@@ -217,7 +516,7 @@ export const dbRepository = {
   },
 
   async addWallet(wallet: Omit<Wallet, 'updatedAt'>): Promise<Wallet> {
-    const updatedAt = new Date().toISOString();
+    const updatedAt = (wallet as any).updatedAt || new Date().toISOString();
     const item: Wallet = { ...wallet, updatedAt };
     const db = await getDatabase();
     if (!db) {
@@ -225,8 +524,17 @@ export const dbRepository = {
       return item;
     }
     await db.runAsync(
-      'INSERT INTO wallets (id, name, type, balance, color, isDefault, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [item.id, item.name, item.type, item.balance, item.color || null, item.isDefault ? 1 : 0, item.updatedAt]
+      'INSERT INTO wallets (id, name, type, balance, color, isDefault, isActive, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        item.id,
+        item.name,
+        item.type,
+        item.balance,
+        item.color || null,
+        item.isDefault ? 1 : 0,
+        item.isActive === false ? 0 : 1,
+        item.updatedAt,
+      ]
     );
     return item;
   },
@@ -244,9 +552,10 @@ export const dbRepository = {
     const current = await db.getFirstAsync<any>('SELECT * FROM wallets WHERE id = ?', [id]);
     if (!current) return;
     const merged = { ...current, ...updates, updatedAt };
+    const isActive = updates.isActive !== undefined ? (updates.isActive ? 1 : 0) : (current.isActive ?? 1);
     await db.runAsync(
-      'UPDATE wallets SET name = ?, type = ?, balance = ?, color = ?, isDefault = ?, updatedAt = ? WHERE id = ?',
-      [merged.name, merged.type, merged.balance, merged.color, merged.isDefault ? 1 : 0, merged.updatedAt, id]
+      'UPDATE wallets SET name = ?, type = ?, balance = ?, color = ?, isDefault = ?, isActive = ?, updatedAt = ? WHERE id = ?',
+      [merged.name, merged.type, merged.balance, merged.color, merged.isDefault ? 1 : 0, isActive, merged.updatedAt, id]
     );
   },
 
@@ -280,7 +589,7 @@ export const dbRepository = {
   },
 
   async addCategory(cat: Omit<Category, 'updatedAt'>): Promise<Category> {
-    const updatedAt = new Date().toISOString();
+    const updatedAt = (cat as any).updatedAt || new Date().toISOString();
     const item: Category = { ...cat, updatedAt };
     const db = await getDatabase();
     if (!db) {
@@ -355,7 +664,9 @@ export const dbRepository = {
 
   async addTransaction(tx: Omit<Transaction, 'createdAt' | 'updatedAt'>): Promise<Transaction> {
     const now = new Date().toISOString();
-    const item: Transaction = { ...tx, createdAt: now, updatedAt: now };
+    const createdAt = (tx as any).createdAt || now;
+    const updatedAt = (tx as any).updatedAt || now;
+    const item: Transaction = { ...tx, createdAt, updatedAt };
     const db = await getDatabase();
 
     if (!db) {
@@ -718,4 +1029,116 @@ export const dbRepository = {
     }
     await db.runAsync('DELETE FROM budget_plans WHERE id = ?;', [id]);
   },
+
+  // Outbox sinkronisasi: perubahan lokal yang belum terkonfirmasi ke Firebase.
+  async enqueueOutbox(entry: OutboxEntry): Promise<void> {
+    const db = await getDatabase();
+    if (!db) {
+      memoryOutbox.set(entry.id, entry);
+      return;
+    }
+    await db.runAsync(
+      `INSERT OR REPLACE INTO sync_outbox (id, entity, op, recordId, payload, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?);`,
+      [entry.id, entry.entity, entry.op, entry.recordId, entry.payload, entry.createdAt]
+    );
+  },
+
+  async dequeueOutbox(id: string): Promise<void> {
+    const db = await getDatabase();
+    if (!db) {
+      memoryOutbox.delete(id);
+      return;
+    }
+    await db.runAsync('DELETE FROM sync_outbox WHERE id = ?;', [id]);
+  },
+
+  async listOutbox(): Promise<OutboxEntry[]> {
+    const db = await getDatabase();
+    if (!db) {
+      return [...memoryOutbox.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+    return await db.getAllAsync<OutboxEntry>('SELECT * FROM sync_outbox ORDER BY createdAt ASC;');
+  },
+
+  /**
+   * Salin data cloud (Firebase) ke SQLite lokal.
+   * - UPSERT berdasarkan ID unik, hanya menimpa baris lokal bila updatedAt cloud lebih baru.
+   * - Baris lokal yang masih menunggu sinkronisasi (outbox) tidak dihapus.
+   * - Baris yang dihapus hanya yang sebelumnya diketahui dari cloud dan tidak lagi ada di cloud.
+   */
+  async applyCloudCollection(entity: SyncEntity, items: any[], options: { authoritative: boolean }): Promise<void> {
+    const config = CLOUD_ENTITIES[entity];
+    if (!config) return;
+    const list = Array.isArray(items)
+      ? items.filter((it) => it && typeof it.id === 'string' && it.id)
+      : [];
+    const db = await getDatabase();
+
+    if (!db) {
+      const key = MEMORY_KEYS[entity];
+      const existing = memoryStorage[key] as any[];
+      const ops = [...memoryOutbox.values()].filter((o) => o.entity === entity);
+      const pending = computePending(ops);
+      const byId = new Map(existing.map((r) => [r.id, r]));
+      for (const item of list) {
+        if (pending.deletes.has(item.id)) continue;
+        const cur = byId.get(item.id);
+        const cloudTime = String(item.updatedAt || '');
+        const localTime = String(cur?.updatedAt || '');
+        if (!cur || cloudTime >= localTime) {
+          byId.set(item.id, { ...item, syncedToFirebase: entity === 'transactions' ? true : item.syncedToFirebase });
+        }
+      }
+      memoryStorage[key] = [...byId.values()] as any;
+      return;
+    }
+
+    await db.withTransactionAsync(async () => {
+      const ops = await db.getAllAsync<{ op: string; recordId: string }>(
+        'SELECT op, recordId FROM sync_outbox WHERE entity = ? ORDER BY createdAt ASC;',
+        [entity]
+      );
+      const pending = computePending(ops);
+      const cloudIds = new Set(list.map((it) => it.id as string));
+
+      for (const item of list) {
+        if (pending.deletes.has(item.id)) continue;
+        await db.runAsync(config.upsertSql, config.toValues(item));
+      }
+
+      if (options.authoritative) {
+        const metaKey = `cloud_ids_${entity}`;
+        const meta = await db.getFirstAsync<{ value: string }>(
+          'SELECT value FROM app_meta WHERE key = ?;',
+          [metaKey]
+        );
+        let previousIds: string[] = [];
+        try {
+          previousIds = meta?.value ? JSON.parse(meta.value) : [];
+        } catch {
+          previousIds = [];
+        }
+        for (const prevId of previousIds) {
+          if (cloudIds.has(prevId)) continue;
+          if (pending.upserts.has(prevId)) continue;
+          await db.runAsync(`DELETE FROM ${config.table} WHERE id = ?;`, [prevId]);
+        }
+        await db.runAsync(
+          'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
+          [metaKey, JSON.stringify([...cloudIds])]
+        );
+      }
+    });
+  },
 };
+
+// Semua pemanggilan repository dijalankan berurutan agar tidak bertabrakan
+export const dbRepository = new Proxy(repository, {
+  get(target, prop, receiver) {
+    const value = Reflect.get(target, prop, receiver);
+    if (typeof value !== 'function') return value;
+    return (...args: any[]) =>
+      withDbLock(() => Promise.resolve((value as (...a: any[]) => any).apply(target, args)));
+  },
+});

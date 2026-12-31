@@ -2,6 +2,95 @@
 
 Dokumentasi riwayat pembaruan sistem dan perubahan aplikasi Amyoney.
 
+## [1.6.11] - 25 Desember 2026
+
+### Splash Screen Pertama Mengikuti Tema Terpilih (Android)
+- **Akar Masalah**: Pada Android 12+, splash sistem memakai tema **activity target**, bukan tema `activity-alias`. Semua alias ikon dinamis masih menunjuk ke `.MainActivity` yang bertema Emerald Forest, sehingga `android:theme` pada alias diabaikan.
+- **Plugin (`plugins/with-preset-splash-screen.js`)**: Menambahkan subclass activity per preset (`MainActivitySapphire`, `MainActivityObsidian`, `MainActivityTerracotta`) dengan tema splash masing-masing, membuat `MainActivity` menjadi `open`, mendaftarkan subclass di manifest, dan mengarahkan tiap alias ikon dinamis ke subclass bertema presetnya. Alias default tetap ke `MainActivity` (Forest).
+- **Mekanisme Persisten**: Status alias yang aktif disimpan oleh PackageManager Android (lewat `@bsky.app/expo-dynamic-app-icon` saat `syncAppIconToPreset` dipanggil di `theme-context.tsx`). Status ini terbaca sistem sebelum aplikasi berjalan dan bertahan setelah restart.
+- **Keterbatasan**: Splash sistem tidak bisa membaca AsyncStorage sebelum proses jalan; peluncuran langsung ke `MainActivity` (deep link/notifikasi) tetap memakai tema Forest; mode terang/gelap splash mengikuti sistem Android, bukan mode paksa aplikasi. Perubahan native ini butuh EAS Build baru, bukan OTA.
+
+## [1.6.10] - 25 Desember 2026
+
+### Deteksi Pembaruan EAS Update Lebih Cepat
+- **Akar Masalah**: `src/context/update-context.tsx` menunda pemeriksaan 2,5 detik lewat `setTimeout`, baru memeriksa setelah React mount, dan `UpdateBanner` baru tampil setelah `fetchUpdateAsync()` selesai, sehingga total jeda ~10 detik. Tidak ada retry otomatis saat jaringan gagal (hanya menunggu foreground berikutnya).
+- **Mulai Sedini Mungkin (`src/context/update-context.tsx`)**: Pemeriksaan `checkForUpdateAsync()` dijalankan saat modul dievaluasi (sebelum React mount), tanpa timer startup. Begitu update tersedia, `fetchUpdateAsync()` langsung dijalankan. Penjaga `checkInFlight`/`downloadInFlight` mencegah cek dan unduhan ganda.
+- **Retry Jaringan (`src/context/update-context.tsx`)**: Kegagalan cek/unduh dijadwalkan ulang dengan jeda 3, 6, dan 12 detik (maksimal 3 kali, hanya build non-development), dan pemeriksaan foreground tetap dibatasi sekali per 15 menit. Tidak ada perubahan pada transaksi, autentikasi, Firestore, ikon dinamis, atau splash screen.
+- **Pemberitahuan Lebih Awal (`src/components/update-banner.tsx`)**: Banner tampil segera setelah versi baru diketahui dengan status mengunduh dan progres, lalu tombol "Pasang Sekarang" aktif setelah unduhan selesai.
+- **Pengukuran**: Log `[OTA]` mencatat waktu mulai cek sejak modul dimuat, durasi cek, dan durasi unduhan terpisah di logcat. Perubahan hanya JS, jadi tidak perlu build APK ulang.
+
+## [1.6.9] - 25 Desember 2026
+
+### Pembersihan Data Dummy yang Tersimpan
+- **Penyimpanan Web (`src/db/database.web.ts`)**: Pembersihan data contoh kini juga berjalan pada penyimpanan web versi baru, bukan hanya versi lama. Transaksi dummy "Makan Siang" dan "Ongkos Transport", saldo awal palsu dompet seed, target tabungan contoh, dan hutang contoh dihapus otomatis saat data dimuat; transaksi asli tetap aman.
+- **Cloud Firestore (`src/services/firestore-service.ts`, `src/context/money-context.tsx`)**: Saat login, dokumen transaksi, target tabungan, dan hutang contoh dengan ID serta isi yang persis sama dihapus dari akun pengguna.
+
+## [1.6.8] - 25 Desember 2026
+
+### Ikon Kalender & Header Pagu Responsif
+- **Pagu Anggaran (`src/components/tabs/budget-tab.tsx`)**: Emoji 📅 pada baris tanggal periode kartu pagu aktif diganti ikon `calendar-outline` dari Ionicons, dengan baris baru `planDatesRow` agar ikon dan teks sejajar.
+- **Header Kategori (`src/components/tabs/budget-tab.tsx`)**: Kolom teks header diberi `sectionHeaderText` (`flex: 1`, `minWidth: 0`), `sectionHeaderRow` diberi `gap: 8`, dan tombol "Atur Alokasi" diberi `flexShrink: 0` agar tombol tidak terpotong di layar ponsel sempit.
+
+## [1.6.7] - 24 Desember 2026
+
+### Pembersihan Data Contoh & Isolasi Akun
+- **Hapus Seed Demo Web (`src/db/database.web.ts`)**: Menghapus saldo contoh (Rp 500.000/Rp 4.500.000/Rp 350.000), transaksi palsu (Makan Siang, Ongkos Transport), target tabungan contoh, dan hutang contoh. Pengguna baru hanya mendapat kategori default dengan pagu 0. Data demo di penyimpanan web lama dibersihkan otomatis tanpa menghapus transaksi asli; saldo awal palsu dompet seed dikoreksi.
+- **SQLite (`src/db/database.ts`)**: Tidak lagi membuat dompet contoh (`w_cash`, `w_bank`, `w_ewallet`), transaksi, atau anggaran. Dompet seed lama yang saldo 0 dan tidak punya transaksi dihapus; dompet dengan saldo atau transaksi nyata dipertahankan.
+- **Pagu Anggaran (`src/components/tabs/budget-tab.tsx`)**: Menghapus pembuatan otomatis anggaran Rp 3.000.000 dan prefill 3 juta di formulir; menambah empty state untuk anggaran aktif, riwayat, dan laporan.
+- **Pindai Struk (`src/services/receipt-scanner-service.ts`)**: Menghapus simulasi struk MINIMARKET AMANAH Rp 92.000 dan fallback Rp 50.000. Tanpa mesin OCR, aplikasi menampilkan pesan agar nominal diisi manual.
+- **Isolasi Pengguna (`src/context/money-context.tsx`, `src/context/auth-context.tsx`, `src/db/*`, `src/services/firestore-service.ts`, `src/services/sync.ts`)**: Database lokal dipisah per akun (`amyoney_user_<uid>.db`) dan per kunci localStorage; target tabungan serta buku hutang kini tersimpan ke sub-koleksi Firestore milik akun. Sinkronisasi otomatis data lokal ke akun saat login dihapus agar data tamu/akun lain tidak tercampur. Tabungan & hutang lokal lama dimigrasikan sekali ke akun yang login.
+- **Empty State (`overview-tab`, `savings-debts-tab`, `add-transaction-modal`, `budget-tab`)**: Menampilkan pesan kosong yang jelas dan panduan menambah rekening/target/hutang.
+- **Kurs (`src/services/exchange-rate-service.ts`, `src/utils/format.ts`)**: Menghapus kurs statis karangan. Hanya kurs live/cache yang dipakai; jika tidak tersedia, nominal ditampilkan dalam IDR.
+- **Firestore (`src/services/firestore-service.ts`)**: `seedInitialUserData` diganti `ensureDefaultCategories` yang hanya membuat kategori default, tanpa dompet atau saldo.
+
+## [1.6.6] - 24 Desember 2026
+
+### Splash Screen Sistem Mengikuti Tema
+- **Akar Masalah**: `expo-splash-screen` membuat `Theme.App.SplashScreen` statis (`#D8F3E5` terang / `#09231B` gelap, logo Forest). Activity-alias ikon dinamis tidak punya tema sendiri, jadi System Splash Android selalu memakai tampilan Forest.
+- **Plugin (`plugins/with-preset-splash-screen.js`, `app.json`)**: Menambahkan tema splash per preset (`Theme.App.SplashScreen.Sapphire/Obsidian/Terracotta`), warna latar terang/gelap per preset, dan logo splash per preset dari `assets/images/icon-<preset>.png`. Tema dipasang ke activity-alias yang sesuai di manifest, sehingga alias aktif menentukan tampilan System Splash.
+- **Transisi**: Logo dan ukuran splash preset sama dengan splash Forest, jadi peralihan ke overlay bertema yang sudah ada tidak berubah desainnya.
+- **Batasan**: Mode terang/gelap System Splash mengikuti pengaturan sistem Android (resource day/night), sedangkan mode tema aplikasi tetap diatur di Pengaturan. Perubahan native ini butuh EAS Build baru, bukan OTA.
+
+## [1.6.5] - 24 Desember 2026
+
+### Ikon Aplikasi Mengikuti Warna Tema
+- **Plugin (`app.json`, `@bsky.app/expo-dynamic-app-icon`)**: Menambahkan ikon alternatif adaptif Android dan ikon iOS per preset (sapphire, obsidian, terracotta); forest menjadi ikon utama build. `android.adaptiveIcon` kini memakai lambang Amyoney transparan, bukan aset bawaan Expo. `versionCode` naik ke 7, `runtimeVersion` tetap 1.3.0.
+- **Aset Ikon (`assets/images/app-icons/`, `scripts/generate-theme-icons.mjs`)**: Membuat layer depan transparan, layer monokrom, dan ikon penuh 1024px per preset dari lambang resmi Amyoney; latar gelap dan titik aksen per tema agar terbaca di mode terang dan gelap.
+- **Sinkronisasi Tema (`src/utils/app-icon.ts`, `src/context/theme-context.tsx`)**: Setelah tema tersimpan dimuat dan setiap preset diganti, ikon disamakan lewat `setAppIconAsync`/`resetAppIconAsync` (hanya Android/iOS native, error di Expo Go diabaikan).
+- **Keterangan Pengaturan (`src/components/tabs/settings-tab.tsx`)**: Menambahkan catatan bahwa ikon layar utama ikut warna aksen dan berganti setelah aplikasi ditutup (perilaku activity-alias Android).
+- **Batasan**: Perubahan ikon adalah konfigurasi native; perlu build baru. OTA hanya membawa kode JS dan catatan pembaruan.
+
+## [1.6.4] - 24 Desember 2026
+
+### Audit Bug & Perbaikan Stabilitas
+- **Penyimpanan Web (`src/db/database.web.ts`)**: Data disimpan ke localStorage dan tidak lagi di-seed ulang oleh getter (mencegah data pengguna tertimpa saat daftar kosong).
+- **Tanggal Lokal (`src/utils/format.ts`, `add-transaction-modal.tsx`, `transactions-tab.tsx`, `receipt-scanner-service.ts`, `budget-tab.tsx`, `database.web.ts`)**: Menghapus pemakaian `toISOString()` untuk tanggal transaksi; memakai `getTodayDateString`, `parseLocalDate`, dan `isValidDateValue`.
+- **Statistik (`stats-tab.tsx`)**: Komposisi pengeluaran per kategori kini dibatasi bulan berjalan agar persentase sesuai total bulanan.
+- **Pagu Anggaran (`budget-tab.tsx`)**: `calculatePlanMetrics` memakai `computeBudgetMetrics` bersama; status dan sisa hari memakai `deriveBudgetStatus` dan `getBudgetRemainingDays`; validasi tanggal memakai `validateBudgetDates`.
+- **Firestore (`firestore-service.ts`)**: Penyesuaian saldo transaksi memakai `increment` untuk mencegah race condition saldo.
+- **Validasi (`money-context.tsx`)**: `addTransaction` menolak nominal tidak valid dan transfer tanpa dompet tujuan yang sah.
+- **SQLite (`database.ts`)**: Kolom `isActive` dompet kini ikut disimpan pada tambah/ubah dompet; migrasi kolom dipindah ke `initDatabase`.
+- **Auth Mobile (`auth-context.tsx`)**: Sesi tamu disimpan via AsyncStorage (bukan `window.localStorage`), dan sinkronisasi cloud tidak lagi menahan loading aplikasi.
+- **Form Transaksi (`add-transaction-modal.tsx`)**: State dompet/kategori efektif diturunkan tanpa `setState` di effect; error lint react-hooks di file ini hilang.
+
+## [1.6.3] - 24 Desember 2026
+
+### Pembaruan Latar Belakang Tanpa Gangguan (EAS Update)
+- **Konfigurasi (`app.json`)**: Menambahkan blok `updates` (URL EAS Update proyek, `enabled: true`, `checkAutomatically: "NEVER"`, `fallbackToCacheTimeout: 0`) agar pemeriksaan dan unduhan diatur penuh oleh aplikasi tanpa menahan startup.
+- **Manajer Pembaruan (`src/context/update-context.tsx`)**: Memeriksa pembaruan 2,5 detik setelah aplikasi dibuka dan saat kembali ke foreground (maksimal sekali per 15 menit). Bila tersedia, unduhan berjalan di latar belakang lewat `checkForUpdateAsync()` dan `fetchUpdateAsync()`. Semua error jaringan diabaikan.
+- **Notifikasi Tidak Memblokir (`src/components/update-banner.tsx`)**: Kartu kecil di atas bilah tab dengan tombol "Pasang Sekarang" (`reloadAsync()`) dan "Nanti". Mengikuti tema aktif dan hanya muncul sekali per sesi. Bila "Nanti" dipilih, pembaruan terpasang saat aplikasi dibuka berikutnya.
+- **Proteksi Aktivitas Penting (`src/app/index.tsx`)**: Banner disembunyikan saat modal/formulir terbuka dan saat transaksi sedang disimpan (`beginCriticalActivity`), sehingga aplikasi tidak dimuat ulang di tengah proses.
+- **Batasan Native**: Pembaruan OTA hanya untuk JS/aset yang kompatibel dengan `runtimeVersion` (`appVersion` + channel EAS). Perubahan native tetap butuh build baru dari toko aplikasi.
+
+## [1.6.2] - 24 Desember 2026
+
+### Sinkronisasi Tema, Logo & Splash Screen Mobile
+- **Akar Masalah**: `AnimatedSplashOverlay` menahan splash native sampai `authLoading` selesai, sehingga pengguna mobile selalu melihat splash native statis (hijau Forest) sebelum splash bertema tampil. Beberapa komponen juga masih memakai warna hex tetap.
+- **Splash Native & Overlay Mobile (`src/components/animated-icon.tsx`, `src/app/_layout.tsx`)**: Splash native dilepas segera setelah `isThemeLoaded` dan overlay bertema selesai tergambar; overlay tetap tampil sampai aplikasi siap, baru dipudarkan. Overlay bertema kini dirender di atas Stack.
+- **Konfigurasi Splash Native (`app.json`)**: Varian terang `#D8F3E5` dan gelap `#09231B` dengan `imageWidth: 88` agar ukuran logo sama dengan overlay.
+- **Komponen Ikut Tema**: Tema navigasi Expo Router, status bar, latar jendela root (`SystemUI`), latar halaman utama, dan bilah tab bawah memakai token warna preset aktif.
+- **Web Tidak Berubah**: Perilaku splash web (`animated-icon.web.tsx` dan `+html.tsx`) tidak diubah.
+
 ## [1.6.1] - 24 Desember 2026
 
 ### Logo & Splash Screen Dinamis Mengikuti Tema & Perbaikan Bundling Android

@@ -11,6 +11,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfirmationModal } from '@/components/money/confirmation-modal';
+import { EmptyState } from '@/components/money/empty-state';
 import { ThemedText } from '@/components/themed-text';
 import { useAppTheme } from '@/context/theme-context';
 import { useMoneyData } from '@/hooks/use-money-data';
@@ -256,6 +257,12 @@ export function SavingsDebtsTab() {
         {segment === 'savings' ? (
           <>
             {/* List Target Tabungan */}
+            {savingGoals.length === 0 && (
+              <EmptyState
+                title="Belum Ada Target Tabungan"
+                description="Tekan tombol 'Target' di atas untuk membuat target impian pertama Anda."
+              />
+            )}
             {savingGoals.map((goal: SavingGoal, index: number) => {
               const progress = Math.min(100, Math.round((goal.currentAmount / goal.targetAmount) * 100)) || 0;
               const remaining = Math.max(0, goal.targetAmount - goal.currentAmount);
@@ -360,6 +367,12 @@ export function SavingsDebtsTab() {
             </View>
 
             {/* List Buku Hutang */}
+            {filteredDebts.length === 0 && (
+              <EmptyState
+                title="Belum Ada Catatan Hutang"
+                description="Tekan tombol 'Catat' di atas untuk mencatat hutang atau piutang Anda."
+              />
+            )}
             {filteredDebts.map((d: Debt, idx: number) => {
               const isReceivable = d.type === 'receivable';
 

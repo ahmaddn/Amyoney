@@ -1,7 +1,17 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState, Platform } from 'react-native';
 import { useAuth } from '@/context/auth-context';
-import { dbRepository, initDatabase } from '@/db/database';
-import { firestoreService } from '@/services/firestore-service';
+import {
+  dbRepository,
+  getCurrentDatabaseScope,
+  initDatabase,
+  OutboxEntry,
+  setDatabaseScope,
+  SyncEntity,
+} from '@/db/database';
+import { CloudSnapshotMeta, firestoreService } from '@/services/firestore-service';
+import { flushOutbox } from '@/services/sync';
 import {
   BudgetPlan,
   BudgetProgress,
@@ -64,6 +74,7 @@ const MoneyContext = createContext<MoneyContextType | null>(null);
 
 export function MoneyProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const scope = user ? `user_${user.uid}` : 'guest';
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -73,72 +84,309 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error] = useState<string | null>(null);
 
-  const reloadData = useCallback(async () => {
-    try {
-      await initDatabase();
-      const [w, c, t, bp, sg, d] = await Promise.all([
-        dbRepository.getWallets(),
-        dbRepository.getCategories(),
-        dbRepository.getTransactions(5000),
-        dbRepository.getBudgetPlans(),
-        dbRepository.getSavingGoals(),
-        dbRepository.getDebts(),
-      ]);
-      setWallets(w);
-      setCategories(c);
-      setTransactions(t);
-      setBudgetPlans(bp);
-      setSavingGoals(sg);
-      setDebts(d);
-    } finally {
-      setLoading(false);
+  const reloadSeq = useRef(0);
+
+  const refreshEntityLocal = useCallback(async (entity: SyncEntity) => {
+    switch (entity) {
+      case 'wallets':
+        setWallets(await dbRepository.getWallets());
+        break;
+      case 'categories':
+        setCategories(await dbRepository.getCategories());
+        break;
+      case 'transactions':
+        setTransactions(await dbRepository.getTransactions(5000));
+        break;
+      case 'budget_plans':
+        setBudgetPlans(await dbRepository.getBudgetPlans());
+        break;
+      case 'saving_goals':
+        setSavingGoals(await dbRepository.getSavingGoals());
+        break;
+      case 'debts':
+        setDebts(await dbRepository.getDebts());
+        break;
     }
   }, []);
 
+  const readLocalAll = useCallback(async () => {
+    const [w, c, t, bp, sg, d] = await Promise.all([
+      dbRepository.getWallets(),
+      dbRepository.getCategories(),
+      dbRepository.getTransactions(5000),
+      dbRepository.getBudgetPlans(),
+      dbRepository.getSavingGoals(),
+      dbRepository.getDebts(),
+    ]);
+    return { w, c, t, bp, sg, d };
+  }, []);
+
+  const applyLocalAll = useCallback(
+    (data: Awaited<ReturnType<typeof readLocalAll>>) => {
+      setWallets(data.w);
+      setCategories(data.c);
+      setTransactions(data.t);
+      setBudgetPlans(data.bp);
+      setSavingGoals(data.sg);
+      setDebts(data.d);
+    },
+    []
+  );
+
+  const reloadData = useCallback(
+    async (resetState = false) => {
+      const seq = ++reloadSeq.current;
+      const loadScope = scope;
+      if (resetState) {
+        // Bersihkan state lama sebelum memuat data pemilik sesi saat ini.
+        setWallets([]);
+        setCategories([]);
+        setTransactions([]);
+        setBudgetPlans([]);
+        setSavingGoals([]);
+        setDebts([]);
+        setLoading(true);
+      }
+      try {
+        // Database lokal dipisahkan per pengguna agar data akun lain tidak terbaca.
+        setDatabaseScope(loadScope);
+        await initDatabase();
+        if (getCurrentDatabaseScope() !== loadScope || seq !== reloadSeq.current) return;
+        const data = await readLocalAll();
+        if (getCurrentDatabaseScope() !== loadScope || seq !== reloadSeq.current) return;
+        applyLocalAll(data);
+      } catch (err) {
+        // Jangan pernah menghapus cache lokal hanya karena pembacaan gagal.
+        console.warn('[db] Gagal memuat data lokal:', err);
+      } finally {
+        if (seq === reloadSeq.current) setLoading(false);
+      }
+    },
+    [scope, readLocalAll, applyLocalAll]
+  );
+
   // Sinkronisasi data awal & Firestore listener jika user login
   useEffect(() => {
-    let unsubWallets = () => {};
-    let unsubCategories = () => {};
-    let unsubTransactions = () => {};
-    let unsubBudgetPlans = () => {};
+    let active = true;
+    const loadScope = scope;
+    setDatabaseScope(loadScope);
+    const unsubs: (() => void)[] = [];
+    let chain: Promise<void> = Promise.resolve();
+    let flushing = false;
+    let flushAgain = false;
 
-    if (!user) {
-      reloadData();
-      return;
+    const isCurrent = () => active && getCurrentDatabaseScope() === loadScope;
+
+    const triggerFlush = (uid: string) => {
+      if (!isCurrent()) return;
+      if (flushing) {
+        flushAgain = true;
+        return;
+      }
+      flushing = true;
+      flushOutbox(uid, loadScope)
+        .catch(() => undefined)
+        .finally(() => {
+          flushing = false;
+          if (flushAgain && isCurrent()) {
+            flushAgain = false;
+            triggerFlush(uid);
+          }
+        });
+    };
+
+    const queueTask = (task: () => Promise<void>) => {
+      chain = chain
+        .then(task)
+        .catch((err) => console.warn('[sync] Gagal menerapkan data cloud:', err));
+    };
+
+    const handleCloud = (
+      uid: string,
+      entity: SyncEntity,
+      items: any[],
+      meta: CloudSnapshotMeta
+    ) => {
+      if (!isCurrent()) return;
+      // Snapshot kosong dari cache (misalnya saat offline) bukan bukti data cloud kosong.
+      // Pertahankan cache SQLite agar data tidak hilang.
+      if (meta.fromCache && items.length === 0) return;
+      queueTask(async () => {
+        if (!isCurrent()) return;
+        await dbRepository.applyCloudCollection(entity, items, {
+          authoritative: !meta.fromCache,
+        });
+        if (!isCurrent()) return;
+        await refreshEntityLocal(entity);
+        if (entity === 'transactions') setLoading(false);
+        // Data server baru masuk: lanjutkan antrean lokal yang belum terkirim.
+        if (!meta.fromCache) triggerFlush(uid);
+      });
+    };
+
+    const start = async () => {
+      // Muat cache SQLite dulu agar instan muncul, walau sedang offline.
+      await reloadData(true);
+      if (!isCurrent() || !user) return;
+
+      const uid = user.uid;
+
+      // Lanjutkan perubahan yang tertunda dari sesi sebelumnya.
+      triggerFlush(uid);
+
+      unsubs.push(
+        firestoreService.subscribeWallets(uid, (w, m) => handleCloud(uid, 'wallets', w, m)),
+        firestoreService.subscribeCategories(uid, (c, m) =>
+          handleCloud(uid, 'categories', c, m)
+        ),
+        firestoreService.subscribeTransactions(uid, (t, m) =>
+          handleCloud(uid, 'transactions', t, m)
+        ),
+        firestoreService.subscribeBudgetPlans(uid, (bp, m) =>
+          handleCloud(uid, 'budget_plans', bp, m)
+        ),
+        firestoreService.subscribeSavingGoals(uid, (g, m) =>
+          handleCloud(uid, 'saving_goals', g, m)
+        ),
+        firestoreService.subscribeDebts(uid, (d, m) => handleCloud(uid, 'debts', d, m))
+      );
+
+      // Kategori default hanya dibuat sekali untuk akun yang belum punya kategori.
+      try {
+        const initKey = `@amyoney_user_initialized_${uid}`;
+        const initialized = await AsyncStorage.getItem(initKey);
+        if (!initialized) {
+          await firestoreService.ensureDefaultCategories(uid);
+          await AsyncStorage.setItem(initKey, '1');
+        }
+      } catch {
+        // Coba lagi saat koneksi tersedia.
+      }
+      if (!isCurrent()) return;
+
+      // Bersihkan data contoh lama yang sempat tersimpan di cloud akun ini.
+      try {
+        await firestoreService.cleanupDummyData(uid);
+      } catch {
+        // Abaikan bila koneksi belum tersedia; akan dicoba lagi saat login berikutnya.
+      }
+      if (!isCurrent()) return;
+
+      // Pindahkan tabungan & hutang lokal sekali saja ke cloud milik akun ini.
+      try {
+        const migrateKey = `@amyoney_local_goals_migrated_${uid}`;
+        const migrated = await AsyncStorage.getItem(migrateKey);
+        if (!migrated && isCurrent()) {
+          const [localGoals, localDebts] = await Promise.all([
+            dbRepository.getSavingGoals(),
+            dbRepository.getDebts(),
+          ]);
+          // Jangan dorong data akun lain bila sesi berganti saat pembacaan berjalan.
+          if (!isCurrent()) return;
+          for (const g of localGoals) {
+            await firestoreService.setSavingGoal(uid, g);
+          }
+          for (const d of localDebts) {
+            await firestoreService.setDebt(uid, d);
+          }
+          await AsyncStorage.setItem(migrateKey, '1');
+        }
+      } catch {
+        // Coba lagi saat koneksi tersedia.
+      }
+    };
+
+    const timer = setTimeout(() => {
+      start();
+    }, 0);
+
+    // Saat aplikasi kembali aktif atau jaringan kembali, lanjutkan antrean sinkronisasi.
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && user && isCurrent()) triggerFlush(user.uid);
+    });
+    let removeOnline: (() => void) | null = null;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const onOnline = () => {
+        if (user && isCurrent()) triggerFlush(user.uid);
+      };
+      window.addEventListener('online', onOnline);
+      removeOnline = () => window.removeEventListener('online', onOnline);
     }
 
-    setLoading(true);
-    // Muat data lokal dulu agar instan muncul
-    reloadData().then(() => {
-      unsubWallets = firestoreService.subscribeWallets(user.uid, (w) => {
-        if (w.length === 0) {
-          firestoreService.seedInitialUserData(user.uid);
-        } else {
-          setWallets(w);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      appStateSub.remove();
+      if (removeOnline) removeOnline();
+      unsubs.forEach((unsub) => {
+        try {
+          unsub();
+        } catch {
+          // Abaikan error saat melepas listener.
         }
       });
-
-      unsubCategories = firestoreService.subscribeCategories(user.uid, (c) => {
-        setCategories(c);
-      });
-
-      unsubTransactions = firestoreService.subscribeTransactions(user.uid, (t) => {
-        setTransactions(t);
-        setLoading(false);
-      });
-
-      unsubBudgetPlans = firestoreService.subscribeBudgetPlans(user.uid, (bp) => {
-        setBudgetPlans(bp);
-      });
-    });
-
-    return () => {
-      unsubWallets();
-      unsubCategories();
-      unsubTransactions();
-      unsubBudgetPlans();
     };
-  }, [user, reloadData]);
+  }, [user, scope, reloadData, refreshEntityLocal]);
+
+  /**
+   * Catat perubahan lokal ke outbox lalu kirim ke Firebase di latar belakang.
+   * Bila offline atau gagal, operasi tetap tersimpan di SQLite dan diulang otomatis.
+   */
+  const queueCloudOp = useCallback(
+    async (
+      entity: SyncEntity,
+      op: 'upsert' | 'delete',
+      recordId: string,
+      record: any,
+      extra?: any
+    ) => {
+      const uid = user?.uid;
+      if (!uid) return;
+      const entry: OutboxEntry = {
+        id: `${entity}:${recordId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+        entity,
+        op,
+        recordId,
+        payload: JSON.stringify({ record, extra: extra ?? null }),
+        createdAt: new Date().toISOString(),
+      };
+      try {
+        await dbRepository.enqueueOutbox(entry);
+        flushOutbox(uid, scope).catch(() => undefined);
+      } catch (err) {
+        console.warn('[sync] Gagal mencatat antrean sinkronisasi:', err);
+      }
+    },
+    [user, scope]
+  );
+
+  // Refresh manual: baca cache SQLite, kirim antrean, lalu tarik data terbaru dari Firebase.
+  const refresh = useCallback(async () => {
+    const loadScope = scope;
+    await reloadData();
+    const uid = user?.uid;
+    if (!uid || getCurrentDatabaseScope() !== loadScope) return;
+    try {
+      await flushOutbox(uid, loadScope);
+    } catch {
+      // Abaikan; antrean dicoba lagi nanti.
+    }
+    if (getCurrentDatabaseScope() !== loadScope) return;
+    try {
+      const cloud = await firestoreService.fetchAllCollections(uid);
+      if (getCurrentDatabaseScope() !== loadScope) return;
+      for (const [entity, data] of Object.entries(cloud)) {
+        if (data.fromCache && data.items.length === 0) continue;
+        await dbRepository.applyCloudCollection(entity as SyncEntity, data.items, {
+          authoritative: !data.fromCache,
+        });
+      }
+      if (getCurrentDatabaseScope() !== loadScope) return;
+      await reloadData();
+    } catch {
+      // Offline atau gagal mengambil data: cache SQLite tetap ditampilkan.
+    }
+  }, [scope, user, reloadData]);
 
   // Anggaran terpilih untuk dasbor: yang bertanda isActive, atau anggaran aktif terdekat.
   const nonArchivedPlans = sortBudgetPlans(budgetPlans.filter((p) => !p.archived));
@@ -239,6 +487,15 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
    */
   const addTransaction = useCallback(
     async (tx: Omit<Transaction, 'createdAt' | 'updatedAt'>) => {
+      // Tolak nominal tidak valid agar saldo dan laporan tidak rusak.
+      if (!Number.isFinite(tx.amount) || tx.amount <= 0) {
+        console.warn('addTransaction: nominal tidak valid, diabaikan.');
+        return;
+      }
+      if (tx.type === 'transfer' && (!tx.toWalletId || tx.toWalletId === tx.walletId)) {
+        console.warn('addTransaction: dompet tujuan transfer tidak valid, diabaikan.');
+        return;
+      }
       const now = new Date().toISOString();
       const newTx: Transaction = { ...tx, createdAt: now, updatedAt: now };
 
@@ -261,17 +518,15 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
         })
       );
 
-      // Persistence di latar belakang ke SQLite & Firestore
+      // Persistensi lokal dulu, lalu antrekan sinkronisasi ke Firebase.
       try {
-        await dbRepository.addTransaction(tx);
-        if (user) {
-          await firestoreService.addTransaction(user.uid, newTx, wallets);
-        }
+        await dbRepository.addTransaction(newTx);
+        await queueCloudOp('transactions', 'upsert', newTx.id, newTx);
       } catch (err) {
         console.error('Failed to persist transaction:', err);
       }
     },
-    [user, wallets]
+    [queueCloudOp]
   );
 
   /**
@@ -301,17 +556,15 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
         })
       );
 
-      // Background persistence
+      // Persistensi lokal lalu antrekan penghapusan ke Firebase.
       try {
         await dbRepository.deleteTransaction(id);
-        if (user) {
-          await firestoreService.deleteTransaction(user.uid, targetTx, wallets);
-        }
+        await queueCloudOp('transactions', 'delete', id, targetTx);
       } catch (err) {
         console.error('Failed to persist delete transaction:', err);
       }
     },
-    [user, transactions, wallets]
+    [queueCloudOp, transactions]
   );
 
   /**
@@ -326,14 +579,19 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await dbRepository.updateCategoryBudget(categoryId, monthlyBudget);
-        if (user) {
-          await firestoreService.updateCategoryBudget(user.uid, categoryId, monthlyBudget);
+        const existing = categories.find((c) => c.id === categoryId);
+        if (existing) {
+          await queueCloudOp('categories', 'upsert', categoryId, {
+            ...existing,
+            monthlyBudget,
+            updatedAt: new Date().toISOString(),
+          });
         }
       } catch (err) {
         console.error('Failed to update category budget:', err);
       }
     },
-    [user]
+    [categories, queueCloudOp]
   );
 
   /**
@@ -347,14 +605,19 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await dbRepository.updateCategory(categoryId, updates);
-        if (user) {
-          await firestoreService.updateCategory(user.uid, categoryId, updates);
+        const existing = categories.find((c) => c.id === categoryId);
+        if (existing) {
+          await queueCloudOp('categories', 'upsert', categoryId, {
+            ...existing,
+            ...updates,
+            updatedAt: new Date().toISOString(),
+          });
         }
       } catch (err) {
         console.error('Failed to update category:', err);
       }
     },
-    [user]
+    [categories, queueCloudOp]
   );
 
   /**
@@ -371,15 +634,13 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await dbRepository.addCategory(newCat);
-        if (user) {
-          await firestoreService.addCategory(user.uid, newCat);
-        }
+        await queueCloudOp('categories', 'upsert', newCat.id, newCat);
       } catch (err) {
         console.error('Failed to add category:', err);
       }
       return newCat;
     },
-    [user]
+    [queueCloudOp]
   );
 
   /**
@@ -392,14 +653,12 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await dbRepository.deleteCategory(categoryId);
-        if (user) {
-          await firestoreService.deleteCategory(user.uid, categoryId);
-        }
+        await queueCloudOp('categories', 'delete', categoryId, null);
       } catch (err) {
         console.error('Failed to delete category:', err);
       }
     },
-    [user]
+    [queueCloudOp]
   );
 
   /**
@@ -416,15 +675,13 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await dbRepository.addWallet(newWallet);
-        if (user) {
-          await firestoreService.addWallet(user.uid, newWallet);
-        }
+        await queueCloudOp('wallets', 'upsert', newWallet.id, newWallet);
       } catch (err) {
         console.error('Failed to add wallet:', err);
       }
       return newWallet;
     },
-    [user]
+    [queueCloudOp]
   );
 
   /**
@@ -439,14 +696,19 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await dbRepository.updateWallet(walletId, updates);
-        if (user) {
-          await firestoreService.updateWallet(user.uid, walletId, updates);
+        const existing = wallets.find((w) => w.id === walletId);
+        if (existing) {
+          await queueCloudOp('wallets', 'upsert', walletId, {
+            ...existing,
+            ...updates,
+            updatedAt: new Date().toISOString(),
+          });
         }
       } catch (err) {
         console.error('Failed to update wallet:', err);
       }
     },
-    [user]
+    [queueCloudOp, wallets]
   );
 
   /**
@@ -459,14 +721,12 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await dbRepository.deleteWallet(walletId);
-        if (user) {
-          await firestoreService.deleteWallet(user.uid, walletId);
-        }
+        await queueCloudOp('wallets', 'delete', walletId, null);
       } catch (err) {
         console.error('Failed to delete wallet:', err);
       }
     },
-    [user]
+    [queueCloudOp]
   );
 
   /**
@@ -478,13 +738,14 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
 
     try {
       await dbRepository.resetAllWalletBalances();
-      if (user) {
-        await firestoreService.resetAllWalletBalances(user.uid, wallets);
+      const now = new Date().toISOString();
+      for (const w of wallets) {
+        await queueCloudOp('wallets', 'upsert', w.id, { ...w, balance: 0, updatedAt: now });
       }
     } catch (err) {
       console.error('Failed to reset wallet balances:', err);
     }
-  }, [user, wallets]);
+  }, [queueCloudOp, wallets]);
 
   /**
    * Tabungan & Hutang
@@ -493,39 +754,80 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
     const now = new Date().toISOString();
     const newGoal: SavingGoal = { ...goal, id: `sg_${Date.now()}`, updatedAt: now };
     setSavingGoals((prev) => [newGoal, ...prev]);
-    await dbRepository.addSavingGoal(newGoal);
-  }, []);
+    try {
+      await dbRepository.addSavingGoal(newGoal);
+      await queueCloudOp('saving_goals', 'upsert', newGoal.id, newGoal);
+    } catch (err) {
+      console.error('Failed to persist saving goal:', err);
+    }
+  }, [queueCloudOp]);
 
   const updateSavingGoalProgress = useCallback(async (id: string, addedAmount: number) => {
-    setSavingGoals((prev) =>
-      prev.map((g) => (g.id === id ? { ...g, currentAmount: Math.max(0, g.currentAmount + addedAmount) } : g))
-    );
-    await dbRepository.updateSavingGoalProgress(id, addedAmount);
-  }, []);
+    const target = savingGoals.find((g) => g.id === id);
+    if (!target) return;
+    const updatedGoal: SavingGoal = {
+      ...target,
+      currentAmount: Math.max(0, target.currentAmount + addedAmount),
+      updatedAt: new Date().toISOString(),
+    };
+    setSavingGoals((prev) => prev.map((g) => (g.id === id ? updatedGoal : g)));
+    try {
+      await dbRepository.updateSavingGoalProgress(id, addedAmount);
+      await queueCloudOp('saving_goals', 'upsert', id, updatedGoal);
+    } catch (err) {
+      console.error('Failed to persist saving goal progress:', err);
+    }
+  }, [queueCloudOp, savingGoals]);
 
   const deleteSavingGoal = useCallback(async (id: string) => {
     setSavingGoals((prev) => prev.filter((g) => g.id !== id));
-    await dbRepository.deleteSavingGoal(id);
-  }, []);
+    try {
+      await dbRepository.deleteSavingGoal(id);
+      await queueCloudOp('saving_goals', 'delete', id, null);
+    } catch (err) {
+      console.error('Failed to persist delete saving goal:', err);
+    }
+  }, [queueCloudOp]);
 
   const addDebt = useCallback(async (debt: Omit<Debt, 'id' | 'createdAt' | 'updatedAt'>) => {
     const now = new Date().toISOString();
     const newDebt: Debt = { ...debt, id: `d_${Date.now()}`, createdAt: now, updatedAt: now };
     setDebts((prev) => [newDebt, ...prev]);
-    await dbRepository.addDebt(newDebt);
-  }, []);
+    try {
+      await dbRepository.addDebt(newDebt);
+      await queueCloudOp('debts', 'upsert', newDebt.id, newDebt);
+    } catch (err) {
+      console.error('Failed to persist debt:', err);
+    }
+  }, [queueCloudOp]);
 
   const settleDebt = useCallback(async (id: string) => {
-    setDebts((prev) =>
-      prev.map((d) => (d.id === id ? { ...d, isSettled: true, remainingAmount: 0 } : d))
-    );
-    await dbRepository.settleDebt(id);
-  }, []);
+    const target = debts.find((d) => d.id === id);
+    if (!target) return;
+    const updatedDebt: Debt = {
+      ...target,
+      isSettled: true,
+      remainingAmount: 0,
+      updatedAt: new Date().toISOString(),
+    };
+    setDebts((prev) => prev.map((d) => (d.id === id ? updatedDebt : d)));
+    try {
+      await dbRepository.settleDebt(id);
+      await queueCloudOp('debts', 'upsert', id, updatedDebt);
+    } catch (err) {
+      console.error('Failed to persist settle debt:', err);
+    }
+  }, [queueCloudOp, debts]);
 
   const deleteDebt = useCallback(async (id: string) => {
     setDebts((prev) => prev.filter((d) => d.id !== id));
-    await dbRepository.deleteDebt(id);
-  }, []);
+    try {
+      await dbRepository.deleteDebt(id);
+      await queueCloudOp('debts', 'delete', id, null);
+    } catch (err) {
+      console.error('Failed to persist delete debt:', err);
+    }
+  }, [queueCloudOp]);
 
   /**
    * 8. CRUD Pagu Anggaran (Budget Plans) Fleksibel & Independen
@@ -545,13 +847,18 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
         changed.map(async (c) => {
           const value = allocations[c.id] || 0;
           await dbRepository.updateCategoryBudget(c.id, value);
-          if (user) {
-            await firestoreService.updateCategoryBudget(user.uid, c.id, value);
-          }
         })
       );
+      for (const c of changed) {
+        const value = allocations[c.id] || 0;
+        await queueCloudOp('categories', 'upsert', c.id, {
+          ...c,
+          monthlyBudget: value,
+          updatedAt: new Date().toISOString(),
+        });
+      }
     },
-    [categories, user]
+    [categories, queueCloudOp]
   );
 
   const addBudgetPlan = useCallback(
@@ -583,14 +890,12 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
         ? budgetPlans.filter((p) => p.isActive && p.id !== normalized.id).map((p) => p.id)
         : [];
       await dbRepository.addBudgetPlan(normalized);
-      if (user) {
-        await firestoreService.setBudgetPlan(user.uid, normalized, deactivateIds);
-      }
+      await queueCloudOp('budget_plans', 'upsert', normalized.id, normalized, { deactivateIds });
       if (normalized.isActive) {
         await syncCategoryBudgets(normalized.allocations);
       }
     },
-    [user, budgetPlans, syncCategoryBudgets]
+    [queueCloudOp, budgetPlans, syncCategoryBudgets]
   );
 
   const updateBudgetPlan = useCallback(
@@ -658,35 +963,33 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       );
 
       await dbRepository.updateBudgetPlan(id, effectiveUpdates);
-      if (user) {
-        await firestoreService.setBudgetPlan(
-          user.uid,
-          {
-            ...existing,
-            ...effectiveUpdates,
-            updatedAt: now,
-          },
-          deactivateIds
-        );
-      }
+      await queueCloudOp(
+        'budget_plans',
+        'upsert',
+        id,
+        {
+          ...existing,
+          ...effectiveUpdates,
+          updatedAt: now,
+        },
+        { deactivateIds }
+      );
 
       const stillSelected = effectiveUpdates.isActive ?? (existing.isActive && !effectiveUpdates.archived);
       if (updates.allocations !== undefined && stillSelected) {
         await syncCategoryBudgets(nextAllocations);
       }
     },
-    [user, budgetPlans, syncCategoryBudgets]
+    [queueCloudOp, budgetPlans, syncCategoryBudgets]
   );
 
   const deleteBudgetPlan = useCallback(
     async (id: string) => {
       setBudgetPlans((prev) => prev.filter((p) => p.id !== id));
       await dbRepository.deleteBudgetPlan(id);
-      if (user) {
-        await firestoreService.deleteBudgetPlan(user.uid, id);
-      }
+      await queueCloudOp('budget_plans', 'delete', id, null);
     },
-    [user]
+    [queueCloudOp]
   );
 
   const setActiveBudgetPlanId = useCallback(
@@ -703,14 +1006,18 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
       );
 
       await dbRepository.updateBudgetPlan(id, { isActive: true });
-      if (user) {
-        await firestoreService.setBudgetPlan(user.uid, { ...target, isActive: true }, deactivateIds);
-      }
+      await queueCloudOp(
+        'budget_plans',
+        'upsert',
+        id,
+        { ...target, isActive: true },
+        { deactivateIds }
+      );
       if (target.allocations) {
         await syncCategoryBudgets(target.allocations);
       }
     },
-    [user, budgetPlans, syncCategoryBudgets]
+    [queueCloudOp, budgetPlans, syncCategoryBudgets]
   );
 
   return (
@@ -728,7 +1035,7 @@ export function MoneyProvider({ children }: { children: React.ReactNode }) {
         debts,
         overview,
         budgetProgress,
-        refresh: reloadData,
+        refresh,
         addTransaction,
         deleteTransaction,
         updateCategoryBudget,

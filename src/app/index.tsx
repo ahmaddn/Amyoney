@@ -10,8 +10,10 @@ import { SavingsDebtsTab } from '@/components/tabs/savings-debts-tab';
 import { SettingsTab } from '@/components/tabs/settings-tab';
 import { StatsTab } from '@/components/tabs/stats-tab';
 import { TransactionsTab } from '@/components/tabs/transactions-tab';
+import { UpdateBanner } from '@/components/update-banner';
 import { useAuth } from '@/context/auth-context';
 import { useAppTheme } from '@/context/theme-context';
+import { useAppUpdate } from '@/context/update-context';
 import { useMoneyData } from '@/hooks/use-money-data';
 import { syncLocalToFirebase } from '@/services/sync';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -27,6 +29,7 @@ export default function MainApp() {
 
   const { user, isGuest, loading: authLoading, exitGuestMode } = useAuth();
   const { wallets, categories, addTransaction, addCategory } = useMoneyData();
+  const { beginCriticalActivity, isCriticalActivity } = useAppUpdate();
 
   const [activeTab, setActiveTab] = useState<TabKey>('index');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -126,7 +129,7 @@ export default function MainApp() {
 
   // 3. User sudah login atau masuk sebagai tamu: Tampilkan Dashboard utama
   return (
-    <View style={[styles.outerWrapper, { backgroundColor: resolvedTheme === 'dark' ? '#04070A' : '#EFF2F6' }]}>
+    <View style={[styles.outerWrapper, { backgroundColor: colors.background }]}>
       <SafeAreaView
         edges={['top']}
         style={[
@@ -237,10 +240,17 @@ export default function MainApp() {
             });
           }}
           onSubmit={async (data) => {
-            await addTransaction({
-              id: `tx_${Date.now()}`,
-              ...data,
-            });
+            // Tandai aktivitas penting agar pembaruan tidak memuat ulang aplikasi
+            // saat transaksi sedang disimpan.
+            const release = beginCriticalActivity();
+            try {
+              await addTransaction({
+                id: `tx_${Date.now()}`,
+                ...data,
+              });
+            } finally {
+              release();
+            }
           }}
         />
 
@@ -270,7 +280,7 @@ export default function MainApp() {
           presentationStyle="pageSheet"
           onRequestClose={() => setIsSettingsModalOpen(false)}
         >
-          <View style={{ flex: 1, backgroundColor: resolvedTheme === 'dark' ? '#04070A' : '#EFF2F6', alignItems: 'center' }}>
+          <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center' }}>
             <SafeAreaView
               edges={['top', 'bottom']}
               style={{
@@ -298,6 +308,19 @@ export default function MainApp() {
               await AsyncStorage.setItem(LAST_SEEN_PATCH_VERSION_KEY, latestVersion);
             }
           }}
+        />
+
+        {/* Notifikasi pembaruan OTA yang tidak memblokir aktivitas pengguna */}
+        <UpdateBanner
+          hidden={
+            isAddModalOpen ||
+            isQuickActionOpen ||
+            isSettingsModalOpen ||
+            Boolean(lockedFeatureName) ||
+            showOnlineSyncPrompt ||
+            showNewUpdateModal ||
+            isCriticalActivity
+          }
         />
       </SafeAreaView>
     </View>

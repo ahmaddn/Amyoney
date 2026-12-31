@@ -61,7 +61,11 @@ export function getActiveCurrency(): CurrencyConfig {
 }
 
 export function formatRupiah(amountInIDR: number, overrideCode?: CurrencyCode): string {
-  const code = overrideCode || currentCurrencyCode;
+  let code = overrideCode || currentCurrencyCode;
+  // Tanpa kurs live/cache, tampilkan nominal asli dalam IDR daripada memakai kurs palsu.
+  if (code !== 'IDR' && !exchangeRateService.hasRate(code)) {
+    code = 'IDR';
+  }
   const config = SUPPORTED_CURRENCIES[code] || SUPPORTED_CURRENCIES.IDR;
   const isNegative = amountInIDR < 0;
 
@@ -82,7 +86,10 @@ export const formatCurrency = formatRupiah;
 
 /** Format ringkas untuk label grafik, misal Rp1,5jt. */
 export function formatCompactRupiah(amountInIDR: number, overrideCode?: CurrencyCode): string {
-  const code = overrideCode || currentCurrencyCode;
+  let code = overrideCode || currentCurrencyCode;
+  if (code !== 'IDR' && !exchangeRateService.hasRate(code)) {
+    code = 'IDR';
+  }
   const config = SUPPORTED_CURRENCIES[code] || SUPPORTED_CURRENCIES.IDR;
   const isNegative = amountInIDR < 0;
   const convertedAmount = exchangeRateService.convertFromIDR(Math.abs(amountInIDR), code);
@@ -97,7 +104,13 @@ export function formatCompactRupiah(amountInIDR: number, overrideCode?: Currency
 
 export function formatDateIndo(dateStr: string): string {
   if (!dateStr) return '';
-  const date = new Date(dateStr);
+  // Tanggal YYYY-MM-DD harus dibaca sebagai tanggal lokal, bukan UTC,
+  // agar tidak bergeser satu hari di zona waktu tertentu.
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  const date = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return dateStr;
   return new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
     month: 'short',

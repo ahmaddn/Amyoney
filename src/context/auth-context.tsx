@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User } from 'firebase/auth';
 import { authService } from '@/services/auth-service';
-import { syncLocalToFirebase } from '@/services/sync';
 
 interface AuthContextType {
   user: User | null;
@@ -31,58 +31,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Periksa apakah sebelumnya memilih sesi tamu
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const guestSaved = window.localStorage.getItem(GUEST_STORAGE_KEY);
-        if (guestSaved === 'true') {
-          // eslint-disable-next-line react-hooks/set-state-in-effect
+    let cancelled = false;
+    let unsubscribe = () => {};
+
+    // Baca sesi tamu dari AsyncStorage (berlaku di Android, iOS, dan Web) sebelum
+    // berlangganan status auth agar sesi tamu tidak hilang saat aplikasi dibuka ulang.
+    const init = async () => {
+      try {
+        const guestSaved = await AsyncStorage.getItem(GUEST_STORAGE_KEY);
+        if (!cancelled && guestSaved === 'true') {
           setIsGuest(true);
         }
+      } catch {
+        // Storage fallback
       }
-    } catch {
-      // Storage fallback
-    }
+      if (cancelled) return;
 
-    const unsubscribe = authService.subscribeAuth(async (u) => {
-      setUser(u);
-      if (u) {
-        // Jika berhasil login dan sebelumnya tamu -> sinkronkan data lokal ke cloud!
-        setIsGuest(false);
-        try {
-          if (typeof window !== 'undefined' && window.localStorage) {
-            window.localStorage.removeItem(GUEST_STORAGE_KEY);
-          }
-        } catch {
-          // ignore
+      unsubscribe = authService.subscribeAuth(async (u) => {
+        setUser(u);
+        if (u) {
+          // Login berhasil: akhiri sesi tamu. Data lokal tiap pengguna dipisahkan,
+          // jadi data tamu/akun lain tidak lagi disalin otomatis ke akun ini.
+          setIsGuest(false);
+          AsyncStorage.removeItem(GUEST_STORAGE_KEY).catch(() => {});
         }
-        await syncLocalToFirebase();
-      }
-      setLoading(false);
-    });
-    return unsubscribe;
+        setLoading(false);
+      });
+    };
+
+    init();
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const continueAsGuest = () => {
     setIsGuest(true);
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(GUEST_STORAGE_KEY, 'true');
-      }
-    } catch {
-      // ignore
-    }
+    AsyncStorage.setItem(GUEST_STORAGE_KEY, 'true').catch(() => {});
   };
 
   const exitGuestMode = () => {
     setIsGuest(false);
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.removeItem(GUEST_STORAGE_KEY);
-      }
-    } catch {
-      // ignore
-    }
+    AsyncStorage.removeItem(GUEST_STORAGE_KEY).catch(() => {});
   };
 
   const signInWithGoogle = async () => {

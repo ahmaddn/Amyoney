@@ -1,5 +1,4 @@
 import * as SplashScreen from 'expo-splash-screen';
-import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
@@ -20,14 +19,7 @@ export function AnimatedSplashOverlay({ ready = true }: AnimatedSplashOverlayPro
   const [animate, setAnimate] = useState(false);
   const [visible, setVisible] = useState(true);
   const [overlayLaidOut, setOverlayLaidOut] = useState(false);
-
-  // Samakan warna root window dengan heroBg tema aktif, supaya tidak ada layar
-  // putih/hitam di sela splash native dan overlay saat tema berganti.
-  useEffect(() => {
-    if (colors?.heroBg && Platform.OS !== 'web') {
-      SystemUI.setBackgroundColorAsync(colors.heroBg).catch(() => {});
-    }
-  }, [colors?.heroBg]);
+  const [nativeSplashHidden, setNativeSplashHidden] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === 'ios') {
@@ -36,34 +28,45 @@ export function AnimatedSplashOverlay({ ready = true }: AnimatedSplashOverlayPro
     }
   }, []);
 
+  // Native: lepas splash native segera setelah tema tersimpan dimuat dan overlay
+  // bertema selesai tergambar. Jangan menunggu authLoading, karena splash native
+  // memakai warna statis dan akan menutupi overlay bertema selama proses login.
   useEffect(() => {
-    // Tunggu sampai tema benar-benar selesai dimuat dari penyimpanan perangkat
+    if (Platform.OS === 'web') return;
+    if (!isThemeLoaded || !overlayLaidOut || nativeSplashHidden) return;
+
+    const frame = requestAnimationFrame(() => {
+      SplashScreen.hideAsync()
+        .catch(() => {})
+        .finally(() => setNativeSplashHidden(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isThemeLoaded, overlayLaidOut, nativeSplashHidden]);
+
+  // Native: setelah splash native hilang, pudarkan overlay bertema begitu app siap.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    if (!ready || !isThemeLoaded || !nativeSplashHidden || animate) return;
+
+    const frame = requestAnimationFrame(() => setAnimate(true));
+    return () => cancelAnimationFrame(frame);
+  }, [ready, isThemeLoaded, nativeSplashHidden, animate]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    // Di Web, reanimated worklet callback pada CSS keyframe sering tidak terpanggil
+    // Gunakan timeout transisi standar agar splash overlay menghilang secara mulus
     if (ready && isThemeLoaded && !animate) {
-      if (Platform.OS === 'web') {
-        // Di Web, reanimated worklet callback pada CSS keyframe sering tidak terpanggil
-        // Gunakan timeout transisi standar agar splash overlay menghilang secara mulus
-        const fadeTimer = setTimeout(() => setAnimate(true), 0);
-        const hideTimer = setTimeout(() => {
-          setVisible(false);
-        }, DURATION + 100);
-        return () => {
-          clearTimeout(fadeTimer);
-          clearTimeout(hideTimer);
-        };
-      }
-
-      // Jangan lepas splash native sebelum overlay tema sudah tergambar,
-      // kalau tidak pengguna sempat melihat warna tema bawaan.
-      if (!overlayLaidOut) return;
-
-      const frame = requestAnimationFrame(() => {
-        SplashScreen.hideAsync().finally(() => {
-          setAnimate(true);
-        });
-      });
-      return () => cancelAnimationFrame(frame);
+      const fadeTimer = setTimeout(() => setAnimate(true), 0);
+      const hideTimer = setTimeout(() => {
+        setVisible(false);
+      }, DURATION + 100);
+      return () => {
+        clearTimeout(fadeTimer);
+        clearTimeout(hideTimer);
+      };
     }
-  }, [ready, isThemeLoaded, animate, overlayLaidOut]);
+  }, [ready, isThemeLoaded, animate]);
 
   if (!visible) return null;
 

@@ -27,7 +27,7 @@ export function CustomTabBar({ currentTab, onSelectTab, onPressAdd }: CustomTabB
       style={[
         styles.barContainer,
         {
-          backgroundColor: resolvedTheme === 'dark' ? colors.backgroundElement : '#FFFFFF',
+          backgroundColor: colors.backgroundElement,
           borderTopColor: resolvedTheme === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
           borderTopWidth: StyleSheet.hairlineWidth,
           paddingBottom: bottomPadding,

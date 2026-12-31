@@ -13,6 +13,113 @@ export interface PatchNoteItem {
 
 export const APP_PATCH_NOTES: PatchNoteItem[] = [
   {
+    version: '1.6.11',
+    date: '25 Desember 2026',
+    title: 'Splash Screen Pertama Ikut Tema',
+    highlights: [
+      'Splash Sistem Sesuai Tema: Splash pertama dari Android kini memakai warna dan logo preset terakhir (Emerald Forest, Royal Sapphire, Midnight Obsidian, Nordic Terracotta), sama seperti splash kedua.',
+      'Hanya untuk Build Baru: Aturan splash ada di konfigurasi native Android, jadi perubahan ini baru berlaku setelah memasang APK hasil EAS Build baru, bukan lewat OTA.'
+    ],
+  },
+  {
+    version: '1.6.10',
+    date: '25 Desember 2026',
+    title: 'Deteksi Pembaruan Lebih Cepat',
+    highlights: [
+      'Cek Langsung Saat Dibuka: Jeda 2,5 detik dihapus dan pemeriksaan EAS Update kini dimulai sejak aplikasi pertama dimuat, tanpa menunggu splash, login, atau data.',
+      'Pemberitahuan Lebih Awal: Kartu pembaruan langsung muncul saat versi baru diketahui dan menampilkan progres unduhan, lalu berubah menjadi tombol "Pasang Sekarang" setelah unduhan selesai.',
+      'Coba Lagi Otomatis: Bila internet belum tersedia, aplikasi mencoba ulang beberapa kali dengan jeda singkat dan tetap memeriksa saat kembali ke foreground.'
+    ],
+  },
+  {
+    version: '1.6.9',
+    date: '25 Desember 2026',
+    title: 'Data Dummy Lama Ikut Dibersihkan',
+    highlights: [
+      'Transaksi Dummy Hilang Otomatis: Transaksi contoh "Makan Siang" dan "Ongkos Transport" yang masih tersimpan di versi web kini dihapus saat aplikasi dibuka.',
+      'Saldo Palsu Ikut Dibersihkan: Saldo awal palsu dompet contoh, target tabungan contoh, dan hutang contoh ikut dihapus tanpa menyentuh transaksi asli Anda.',
+      'Data Cloud Ikut Bersih: Saat login, data contoh dengan ID dan isi yang sama juga dihapus dari akun cloud.',
+    ],
+  },
+  {
+    version: '1.6.8',
+    date: '25 Desember 2026',
+    title: 'Ikon Kalender & Header Pagu Responsif',
+    highlights: [
+      'Ikon Konsisten: Tanggal periode pada kartu pagu anggaran kini memakai ikon kalender garis, bukan emoji, jadi tampil seragam di semua perangkat.',
+      'Tombol Tidak Terpotong: Judul dan tombol "Atur Alokasi" di header kategori kini menyesuaikan lebar layar ponsel, jadi tombol tetap utuh dan teks judul yang membungkus.',
+    ],
+  },
+  {
+    version: '1.6.7',
+    date: '24 Desember 2026',
+    title: 'Pembersihan Data Contoh & Isolasi Akun',
+    highlights: [
+      'Tanpa Data Demo: Versi web tidak lagi membuat saldo contoh, transaksi palsu, target tabungan contoh, atau catatan hutang contoh. Pengguna baru mulai dari data kosong yang jujur.',
+      'Tanpa Anggaran Otomatis: Halaman Pagu Anggaran tidak lagi membuat anggaran 3 juta secara diam-diam, dan kolom total tidak lagi terisi 3 juta saat membuat anggaran baru.',
+      'Struk Tanpa Karangan: Pindai struk tidak lagi menampilkan struk contoh Rp 92.000. Selama pembaca teks belum tersedia, aplikasi meminta Anda mengisi nominal secara manual.',
+      'Rekening Dibuat Sendiri: Tidak ada lagi dompet contoh yang dibuat otomatis. Bila belum punya rekening, Beranda menampilkan saldo Rp 0 dan tombol untuk menambah rekening.',
+      'Data Per Akun: Penyimpanan lokal dipisah per pengguna, target tabungan dan buku hutang ikut tersimpan ke cloud akun, dan data tamu tidak lagi disalin otomatis ke akun lain.',
+      'Kurs Jujur: Konversi mata uang hanya memakai kurs live atau cache terakhir; bila kurs belum tersedia, nominal ditampilkan dalam Rupiah tanpa kurs karangan.',
+      'Data Lama Aman: Transaksi, saldo, rekening, tabungan, dan anggaran asli yang sudah tersimpan tidak dihapus otomatis.',
+    ],
+  },
+  {
+    version: '1.6.6',
+    date: '24 Desember 2026',
+    title: 'Splash Screen Sistem Mengikuti Tema',
+    highlights: [
+      'Pembukaan Lebih Konsisten: Layar pembuka sistem Android kini memakai warna latar dan logo sesuai tema yang terakhir dipilih, bukan lagi Emerald Forest.',
+      'Ikut Ikon Aktif: Setiap ikon tema punya tema splash sendiri, jadi saat ikon berganti, layar pembuka berikutnya ikut berganti warna.',
+      'Butuh Build Baru: Aturan tema splash ada di konfigurasi native Android, jadi baru berlaku setelah memasang APK hasil build baru, bukan lewat pembaruan OTA.',
+    ],
+  },
+  {
+    version: '1.6.5',
+    date: '24 Desember 2026',
+    title: 'Ikon Aplikasi Mengikuti Warna Tema',
+    highlights: [
+      'Ikon Sesuai Warna Aksen: Ikon aplikasi di layar utama kini memakai warna Emerald Forest, Royal Sapphire, Midnight Obsidian, atau Nordic Terracotta sesuai warna aksen yang Anda pilih.',
+      'Lambang Resmi per Tema: Ikon dibuat dari lambang Amyoney dengan latar gelap dan titik aksen warna tema, jadi tetap jelas di mode terang maupun gelap.',
+      'Ganti Otomatis: Setelah warna aksen diganti, ikon baru terpasang saat Anda keluar dari aplikasi lalu lihat layar utama. Ini hanya berjalan di aplikasi hasil build baru, bukan Expo Go atau pembaruan OTA.',
+      'Ikon Bertema Android 13+: Layer monokrom kini memakai lambang Amyoney, jadi ikon ikut warna wallpaper saat tema ikon bertema aktif.',
+    ],
+  },
+  {
+    version: '1.6.4',
+    date: '24 Desember 2026',
+    title: 'Audit Bug & Perbaikan Stabilitas',
+    highlights: [
+      'Data Web Tidak Hilang: Data di versi web kini tersimpan di penyimpanan browser, jadi tidak hilang saat halaman dimuat ulang. Data awal juga tidak lagi menimpa data pengguna.',
+      'Tanggal Tidak Bergeser: Tanggal transaksi, filter bulan, laporan, dan default tanggal hari ini memakai tanggal lokal perangkat, bukan UTC.',
+      'Laporan Lebih Akurat: Statistik pengeluaran per kategori kini hanya menghitung bulan berjalan, dan perhitungan pagu anggaran disamakan dengan logika utama (hanya kategori yang dialokasikan).',
+      'Saldo Cloud Aman: Saldo dompet di Firestore memakai penambahan/pengurangan relatif, jadi transaksi beruntun tidak saling menimpa saldo.',
+      'Sesi Tamu Tersimpan di Mobile: Mode tamu kini disimpan lewat penyimpanan aplikasi, jadi tetap masuk sebagai tamu setelah aplikasi dibuka ulang. Status dompet aktif di SQLite juga ikut tersimpan.',
+    ],
+  },
+  {
+    version: '1.6.3',
+    date: '24 Desember 2026',
+    title: 'Pembaruan Latar Belakang Tanpa Gangguan',
+    highlights: [
+      'Unduhan di Latar Belakang: Aplikasi memeriksa pembaruan EAS Update saat dibuka dan mengunduhnya diam-diam tanpa menahan atau mengganggu penggunaan.',
+      'Pemberitahuan Siap Pasang: Setelah unduhan selesai, muncul kartu kecil sesuai tema aktif dengan pilihan Pasang Sekarang atau Nanti, dan hanya tampil sekali per sesi.',
+      'Aman Saat Sibuk: Aplikasi tidak memuat ulang saat formulir atau transaksi sedang diproses. Pilihan Nanti membuat versi baru terpasang otomatis saat aplikasi dibuka berikutnya.',
+      'Tahan Gangguan Jaringan: Kegagalan cek atau unduh karena sinyal tidak stabil diabaikan, jadi aplikasi tetap berjalan normal.',
+    ],
+  },
+  {
+    version: '1.6.2',
+    date: '24 Desember 2026',
+    title: 'Sinkronisasi Tema, Logo & Splash Screen Mobile',
+    highlights: [
+      'Splash Mobile Ikut Tema Tersimpan: Splash native kini dilepas segera setelah tema tersimpan selesai dimuat dan splash bertema siap, jadi warna preset pilihan Anda langsung terlihat tanpa menunggu proses login.',
+      'Transisi Tanpa Kedip: Warna latar splash native kini punya versi terang dan gelap, dan warna latar jendela aplikasi ikut tema aktif di setiap perubahan.',
+      'Komponen Mobile Selaras: Tema navigasi, status bar, latar halaman, dan bilah tab bawah kini memakai warna preset yang sama, jadi tidak ada bagian yang tertinggal di warna bawaan.',
+      'Persistensi Tetap Aman: Tema, warna aksen, dan mata uang tetap dibaca dari penyimpanan perangkat sebelum antarmuka utama tampil.',
+    ],
+  },
+  {
     version: '1.6.1',
     date: '24 Desember 2026',
     title: 'Logo & Splash Screen Dinamis Mengikuti Tema',

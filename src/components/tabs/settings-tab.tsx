@@ -421,6 +421,12 @@ export function SettingsTab({ onClose }: SettingsTabProps = {}) {
                 })}
               </View>
 
+              {Platform.OS !== 'web' && (
+                <ThemedText style={[styles.activeThemeHint, { color: colors.textSecondary }]}>
+                  Ikon aplikasi di layar utama ikut warna aksen ini dan berganti setelah aplikasi ditutup.
+                </ThemedText>
+              )}
+
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
               {/* Pilihan Mata Uang / Kurs */}

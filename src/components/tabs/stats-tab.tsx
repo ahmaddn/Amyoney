@@ -3,10 +3,9 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
 import { useAppTheme } from '@/context/theme-context';
 import { useMoneyData } from '@/hooks/use-money-data';
-import { formatRupiah } from '@/utils/format';
+import { formatRupiah, getCurrentMonthRange } from '@/utils/format';
 
 export function StatsTab() {
   const { colors } = useAppTheme();
@@ -18,9 +17,12 @@ export function StatsTab() {
       ? Math.max(0, Math.round((netSavings / overview.monthlyIncome) * 100))
       : 0;
 
-  // Breakdown pengeluaran per kategori
+  // Breakdown pengeluaran per kategori (hanya bulan ini agar persentase cocok dengan total bulanan)
   const categorySpending = useMemo(() => {
-    const expenseTx = transactions.filter((t) => t.type === 'expense');
+    const { start: monthStart, end: monthEnd } = getCurrentMonthRange();
+    const expenseTx = transactions.filter(
+      (t) => t.type === 'expense' && t.date >= monthStart && t.date <= monthEnd
+    );
     const totals: Record<string, number> = {};
     for (const tx of expenseTx) {
       if (tx.categoryId) {

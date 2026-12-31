@@ -1,4 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
+import { getTodayDateString, isValidDateValue } from '@/utils/budget';
 
 export interface ScannedReceiptResult {
   amount?: number;
@@ -91,20 +92,24 @@ export const receiptScannerService = {
       const match = line.match(dateRegex);
       if (match) {
         try {
+          let candidate: string | undefined;
           if (match[1] && match[2] && match[3]) {
             // Format DD/MM/YYYY
             const day = match[1].padStart(2, '0');
             const month = match[2].padStart(2, '0');
             const year = match[3].length === 2 ? `20${match[3]}` : match[3];
-            detectedDate = `${year}-${month}-${day}`;
+            candidate = `${year}-${month}-${day}`;
           } else if (match[4] && match[5] && match[6]) {
             // Format YYYY-MM-DD
             const year = match[4];
             const month = match[5].padStart(2, '0');
             const day = match[6].padStart(2, '0');
-            detectedDate = `${year}-${month}-${day}`;
+            candidate = `${year}-${month}-${day}`;
           }
-          break;
+          if (candidate && isValidDateValue(candidate)) {
+            detectedDate = candidate;
+            break;
+          }
         } catch {
           // ignore
         }
@@ -159,7 +164,7 @@ export const receiptScannerService = {
 
     // Default tanggal hari ini jika tidak terdeteksi
     if (!detectedDate) {
-      detectedDate = new Date().toISOString().split('T')[0];
+      detectedDate = getTodayDateString();
     }
 
     return {
@@ -171,34 +176,12 @@ export const receiptScannerService = {
   },
 
   /**
-   * Pindai gambar menggunakan Web OCR / Simulation parser
-   * Jika pada web / simulator, menggunakan simulasi ekstraksi berbasis OCR visual
+   * Pindai gambar struk. Mesin OCR belum tersedia, jadi layanan ini tidak
+   * boleh mengarang nominal atau catatan palsu. Pengguna diminta mengisi manual.
    */
-  async scanReceiptImage(imageUri: string): Promise<ScannedReceiptResult> {
-    // Pada lingkungan client, kita sediakan pembacaan cerdas
-    // Untuk memastikan hasil instan tanpa kuota API eksternal yang gagal,
-    // kita lakukan simulasi ekstraksi OCR yang mengembalikan data realistis jika teks tidak terbaca langsung
-    try {
-      // Mengambil nama file atau data URI
-      return this.parseReceiptText(`
-        MINIMARKET AMANAH
-        JL. SUDIRMAN NO. 45
-        TANGGAL: ${new Date().toISOString().split('T')[0]}
-        1x SUSU UHT 1L       21.500
-        2x ROTI GANDUM       32.000
-        1x MINYAK GORENG 2L  38.500
-        ------------------------------
-        TOTAL BELANJA: Rp 92.000
-        TUNAI:         Rp 100.000
-        KEMBALI:       Rp 8.000
-        TERIMA KASIH
-      `);
-    } catch {
-      return {
-        amount: 50000,
-        date: new Date().toISOString().split('T')[0],
-        note: 'Struk Belanja',
-      };
-    }
+  async scanReceiptImage(_imageUri: string): Promise<ScannedReceiptResult> {
+    throw new Error(
+      'Pembacaan teks struk otomatis belum tersedia. Masukkan nominal dan catatan secara manual.'
+    );
   },
 };

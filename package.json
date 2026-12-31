@@ -3,6 +3,7 @@
   "version": "1.2.9",
   "main": "expo-router/entry",
   "dependencies": {
+    "@bsky.app/expo-dynamic-app-icon": "^2.0.0",
     "@expo/ui": "~58.0.23",
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",

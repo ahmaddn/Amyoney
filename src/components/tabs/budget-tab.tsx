@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -24,6 +24,14 @@ import { useAppTheme } from '@/context/theme-context';
 import { useMoneyData } from '@/hooks/use-money-data';
 import { BudgetPeriodType, BudgetPlan, BudgetStatus, Category } from '@/types/money';
 import { formatRupiah } from '@/utils/format';
+import {
+  computeBudgetMetrics,
+  deriveBudgetStatus,
+  getBudgetRemainingDays,
+  getDurationDays,
+  getTodayDateString,
+  validateBudgetDates,
+} from '@/utils/budget';
 
 const ACTIVE_BUDGET_KEY = '@amyoney_active_budget_id';
 
@@ -71,40 +79,11 @@ export function BudgetTab() {
   // Riwayat Plan yang dipilih untuk dilihat detailnya di modal
   const [selectedHistoryPlan, setSelectedHistoryPlan] = useState<BudgetPlan | null>(null);
 
-  // Inisialisasi default anggaran jika belum ada sama sekali
-  useEffect(() => {
-    if (budgetPlans.length === 0) {
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const lastDay = new Date(year, now.getMonth() + 1, 0).getDate();
-      const start = `${year}-${month}-01`;
-      const end = `${year}-${month}-${String(lastDay).padStart(2, '0')}`;
-      
-      const initialPlan: BudgetPlan = {
-        id: `plan_${Date.now()}`,
-        name: `Anggaran ${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}`,
-        periodType: 'monthly',
-        totalBudget: 3000000,
-        startDate: start,
-        endDate: end,
-        durationDays: lastDay,
-        isActive: true,
-        allocations: {},
-        createdAt: now.toISOString(),
-        updatedAt: now.toISOString(),
-      };
-      addBudgetPlan(initialPlan);
-    }
-  }, [budgetPlans.length, addBudgetPlan]);
+  // Tidak ada anggaran contoh yang dibuat otomatis. Pengguna membuat sendiri
+  // lewat tombol "Buat Anggaran".
 
-  // Tentukan status anggaran (active, completed, upcoming) berdasarkan tanggal
-  const getBudgetStatus = (plan: BudgetPlan): BudgetStatus => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    if (todayStr < plan.startDate) return 'upcoming';
-    if (todayStr > plan.endDate) return 'completed';
-    return 'active';
-  };
+  // Tentukan status anggaran berdasarkan tanggal lokal dan status arsip
+  const getBudgetStatus = (plan: BudgetPlan): BudgetStatus => deriveBudgetStatus(plan);
 
   // Status visual badge
   const getStatusBadge = (status: BudgetStatus) => {
@@ -120,45 +99,31 @@ export function BudgetTab() {
     }
   };
 
-  // Kalkulasi pengeluaran transaksi untuk suatu anggaran (hanya transaksi yang tanggalnya masuk ke rentang anggaran)
+  // Kalkulasi pengeluaran transaksi untuk suatu anggaran memakai logika bersama
+  // computeBudgetMetrics: hanya pengeluaran pada periode dan kategori yang dialokasikan.
   const calculatePlanMetrics = (plan: BudgetPlan) => {
-    const relevantExpenses = transactions.filter(
-      (tx) => tx.type === 'expense' && tx.date >= plan.startDate && tx.date <= plan.endDate
-    );
+    const metrics = computeBudgetMetrics(plan, transactions, categories);
+    const totalBudget = plan.totalBudget > 0 ? plan.totalBudget : metrics.totalAllocated;
+    const totalSpent = metrics.totalSpent;
+    const remaining = totalBudget - totalSpent;
+    const percentUsed = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
 
-    const totalSpent = relevantExpenses.reduce((sum, tx) => sum + tx.amount, 0);
-    const totalAllocated = Object.values(plan.allocations || {}).reduce((sum, val) => sum + val, 0);
-    const remaining = plan.totalBudget - totalSpent;
-    const percentUsed = plan.totalBudget > 0 ? (totalSpent / plan.totalBudget) * 100 : 0;
-
-    // Rincian per kategori
-    const categoryBreakdown = Object.entries(plan.allocations || {})
-      .map(([catId, allocatedAmount]) => {
-        const cat = categories.find((c) => c.id === catId);
-        const spent = relevantExpenses
-          .filter((tx) => tx.categoryId === catId)
-          .reduce((sum, tx) => sum + tx.amount, 0);
-        const catRemaining = allocatedAmount - spent;
-        const catPercent = allocatedAmount > 0 ? (spent / allocatedAmount) * 100 : 0;
-        return {
-          catId,
-          name: cat ? cat.name : 'Kategori Lain',
-          icon: cat?.icon || 'pricetag-outline',
-          color: cat?.color || colors.brandPrimary,
-          allocated: allocatedAmount,
-          spent,
-          remaining: catRemaining,
-          percentUsed: catPercent,
-          isOver: spent > allocatedAmount,
-        };
-      })
-      .filter((item) => item.allocated > 0) // Kategori yang punya alokasi saja
-      .sort((a, b) => b.allocated - a.allocated); // Urutkan alokasi terbesar di atas
+    const categoryBreakdown = metrics.breakdown.map((item) => ({
+      catId: item.catId,
+      name: item.name,
+      icon: item.icon,
+      color: item.color,
+      allocated: item.allocated,
+      spent: item.spent,
+      remaining: item.remaining,
+      percentUsed: item.percentUsed,
+      isOver: item.isOver,
+    }));
 
     return {
-      relevantExpenses,
+      relevantExpenses: metrics.relevantExpenses,
       totalSpent,
-      totalAllocated,
+      totalAllocated: metrics.totalAllocated,
       remaining,
       percentUsed,
       categoryBreakdown,
@@ -171,16 +136,10 @@ export function BudgetTab() {
   const currentPlan = activeBudgetPlan || budgetPlans[0] || null;
   const currentMetrics = currentPlan ? calculatePlanMetrics(currentPlan) : null;
 
-  // Sisa hari dari anggaran aktif
+  // Sisa hari dari anggaran aktif (dihitung dengan tanggal lokal)
   const daysRemainingInCurrent = useMemo(() => {
     if (!currentPlan) return 1;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const end = new Date(currentPlan.endDate);
-    end.setHours(0, 0, 0, 0);
-    const diffTime = end.getTime() - today.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-    return Math.max(1, diffDays);
+    return getBudgetRemainingDays(currentPlan);
   }, [currentPlan]);
 
   const dailySafeLimit = currentPlan && currentMetrics
@@ -199,7 +158,7 @@ export function BudgetTab() {
     setPlanPeriodType('monthly');
     setPlanStartDate(`${year}-${month}-01`);
     setPlanEndDate(`${year}-${month}-${String(lastDay).padStart(2, '0')}`);
-    setPlanTotalBudget('3000000');
+    setPlanTotalBudget('');
     
     // Default alokasikan kategori pengeluaran
     const initialAlloc: { [k: string]: string } = {};
@@ -244,18 +203,13 @@ export function BudgetTab() {
       setPlanModalError('Total nominal anggaran harus lebih dari 0.');
       return;
     }
-    if (!planStartDate || !planEndDate) {
-      setPlanModalError('Tanggal mulai dan selesai harus diisi.');
-      return;
-    }
-    if (planEndDate < planStartDate) {
-      setPlanModalError('Tanggal selesai tidak boleh lebih awal dari tanggal mulai.');
+    const dateError = validateBudgetDates(planStartDate, planEndDate);
+    if (dateError) {
+      setPlanModalError(dateError);
       return;
     }
 
-    const s = new Date(planStartDate);
-    const e = new Date(planEndDate);
-    const durationDays = Math.max(1, Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+    const durationDays = Math.max(1, getDurationDays(planStartDate, planEndDate));
 
     const cleanAlloc: { [catId: string]: number } = {};
     Object.entries(planAllocations).forEach(([catId, valStr]) => {
@@ -467,9 +421,12 @@ export function BudgetTab() {
                     {formatRupiah(currentPlan.totalBudget, currency)}
                   </ThemedText>
 
-                  <ThemedText style={[styles.planDatesText, { color: colors.textSecondary }]}>
-                    📅 {currentPlan.startDate} s/d {currentPlan.endDate} ({currentPlan.durationDays} Hari)
-                  </ThemedText>
+                  <View style={styles.planDatesRow}>
+                    <Ionicons name="calendar-outline" size={13} color={colors.textSecondary} />
+                    <ThemedText style={[styles.planDatesText, { color: colors.textSecondary }]}>
+                      {currentPlan.startDate} s/d {currentPlan.endDate} ({currentPlan.durationDays} Hari)
+                    </ThemedText>
+                  </View>
                 </View>
 
                 <Pressable
@@ -540,7 +497,7 @@ export function BudgetTab() {
         {activeSubTab === 'active' && (
           <Animated.View entering={FadeInDown.duration(280)}>
             <View style={styles.sectionHeaderRow}>
-              <View>
+              <View style={styles.sectionHeaderText}>
                 <ThemedText style={[styles.sectionTitle, { color: colors.text }]}>
                   Kategori Terdaftar ({currentMetrics ? currentMetrics.categoryBreakdown.length : 0})
                 </ThemedText>
@@ -639,8 +596,12 @@ export function BudgetTab() {
               </View>
             ) : (
               <EmptyState
-                title="Belum Ada Kategori Dialokasikan"
-                description="Tekan tombol 'Atur Alokasi' atau 'Buat Anggaran' untuk membagi nominal pagu ke pos belanja Anda."
+                title={currentPlan ? 'Belum Ada Kategori Dialokasikan' : 'Belum Ada Anggaran'}
+                description={
+                  currentPlan
+                    ? "Tekan tombol 'Atur Alokasi' atau 'Buat Anggaran' untuk membagi nominal pagu ke pos belanja Anda."
+                    : "Tekan tombol 'Buat Anggaran' untuk menetapkan pagu pengeluaran pertama Anda."
+                }
               />
             )}
           </Animated.View>
@@ -662,6 +623,12 @@ export function BudgetTab() {
               </View>
             </View>
 
+            {budgetPlans.length === 0 ? (
+              <EmptyState
+                title="Belum Ada Riwayat Anggaran"
+                description="Anggaran yang Anda buat akan muncul di sini."
+              />
+            ) : (
             <View style={{ gap: 12 }}>
               {budgetPlans.map((plan) => {
                 const metrics = calculatePlanMetrics(plan);
@@ -736,12 +703,19 @@ export function BudgetTab() {
                 );
               })}
             </View>
+            )}
           </Animated.View>
         )}
 
         {/* ============================================================== */}
         {/* SUBTAB 3: LAPORAN SELISIH ANGGARAN (Lebih vs Kurang) */}
         {/* ============================================================== */}
+        {activeSubTab === 'report' && !currentPlan && (
+          <EmptyState
+            title="Belum Ada Laporan"
+            description="Buat anggaran terlebih dahulu untuk melihat laporan selisih pengeluaran."
+          />
+        )}
         {activeSubTab === 'report' && currentPlan && currentMetrics && (
           <Animated.View entering={FadeInDown.duration(280)}>
             <View style={styles.sectionHeaderRow}>
@@ -1179,7 +1153,7 @@ export function BudgetTab() {
       <DatePickerModal
         visible={datePickerTarget === 'start'}
         title="Pilih Tanggal Mulai"
-        value={planStartDate || new Date().toISOString().slice(0, 10)}
+        value={planStartDate || getTodayDateString()}
         onClose={() => setDatePickerTarget(null)}
         onSelect={(date: string) => {
           setPlanStartDate(date);
@@ -1189,7 +1163,7 @@ export function BudgetTab() {
       <DatePickerModal
         visible={datePickerTarget === 'end'}
         title="Pilih Tanggal Selesai"
-        value={planEndDate || planStartDate || new Date().toISOString().slice(0, 10)}
+        value={planEndDate || planStartDate || getTodayDateString()}
         onClose={() => setDatePickerTarget(null)}
         onSelect={(date: string) => {
           setPlanEndDate(date);
@@ -1335,9 +1309,14 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
   },
+  planDatesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
+  },
   planDatesText: {
     fontSize: 11,
-    marginTop: 4,
   },
   editOverallBtn: {
     flexDirection: 'row',
@@ -1378,7 +1357,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 14,
+  },
+  sectionHeaderText: {
+    flex: 1,
+    minWidth: 0,
   },
   sectionTitle: {
     fontSize: 15,
@@ -1391,6 +1375,7 @@ const styles = StyleSheet.create({
   manageCatBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 10,
